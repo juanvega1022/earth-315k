@@ -604,9 +604,10 @@ int main(int Argc, char** Argv)
 		++Lived;
 		// Deep time: from 10,000 years ahead, each lived year stands for more planet years (1 more per
 		// 10,000 years ahead), so a billion years takes days, not years.
+		// While any state stands, every year is lived, so ice ages come at the pace people really meet them.
 		// shortcut: skipped years are not lived (no growth, births or deaths), and past 20 million years ahead an
 		// ice-age cycle passes in about 60 lived years; upgrade to a coarse long-step model if deep time matters.
-		const int Skip = std::min({2000, static_cast<int>(-Eco.YearsAgo() / 10000.0), TotalYears - Y - 1});
+		const int Skip = Folk.PolityCount() > 0 ? 0 : std::min({2000, static_cast<int>(-Eco.YearsAgo() / 10000.0), TotalYears - Y - 1});
 		if (Skip > 0)
 		{
 			Eco.SkipYears(Skip);
