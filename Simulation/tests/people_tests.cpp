@@ -110,14 +110,27 @@ static void TestThirstWins()
 	P.Genes = G;
 	for (size_t k = 0; k < P.LearnedW2.size(); ++k) P.LearnedW2[k] = 0.0f;
 	P.LearnedB2.fill(0.0f), P.LearnedW2[0] = 4.0f; // Within the learned cap.
-	// So do other emergencies: exhaustion rests and terror hides.
-	const std::pair<int, earth::Action> Needs[] = {{1, earth::Action::Drink}, {2, earth::Action::Rest}, {3, earth::Action::Hide}};
-	for (const auto& [Need, Act] : Needs)
-	{
-		std::array<float, earth::kBrainInputs> In = P.LastInputs;
-		In[Need] = 1.0f;
-		EXPECT(earth::People::Respond(P, In)[static_cast<int>(Act)] > 0.5f);
-	}
+	std::array<float, earth::kBrainInputs> In = P.LastInputs;
+	In[1] = 1.0f;
+	EXPECT(earth::People::Respond(P, In)[static_cast<int>(earth::Action::Drink)] > 0.5f);
+}
+
+static void TestExperiment()
+{
+	// A treatment reaches about half the people; the rest are controls, and nothing unknown is applied.
+	World W(1);
+	W.Days(30);
+	EXPECT(!W.Folk.Treat("telepathy=2"));
+	EXPECT(!W.Folk.Treat("lesion=9"));
+	EXPECT(W.Folk.Treat("curiosity=3"));
+	const std::string Rows = W.Folk.ExperimentRows(0);
+	EXPECT(Rows.find(",control,") != std::string::npos && Rows.find(",treated,") != std::string::npos);
+	EXPECT(earth::People::ExperimentHeader().find("share_food") != std::string::npos);
+	int Lesioned = 0;
+	for (int R = 0; R < 6; ++R) EXPECT(W.Folk.Treat("lesion=" + std::to_string(R)));
+	for (const earth::Npc& P : W.Folk.All()) Lesioned += P.Lesions != 0;
+	std::printf("  Experiment: %d of %zu people lesioned\n", Lesioned, W.Folk.All().size());
+	EXPECT(Lesioned > 0 && Lesioned < static_cast<int>(W.Folk.All().size()));
 }
 
 static void TestNewChoices()
@@ -1085,6 +1098,7 @@ int main()
 	TestRegions();
 	TestNewChoices();
 	TestThirstWins();
+	TestExperiment();
 	TestSynapticScaling();
 	TestStart();
 	TestDeterministic();

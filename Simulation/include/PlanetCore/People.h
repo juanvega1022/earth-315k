@@ -1566,15 +1566,12 @@ public:
 	// thirst for water, tiredness for rest, fear for cover, loneliness for company. Evolution and learning build on top.
 	static float Drive(const std::array<float, kBrainInputs>& In, int Act)
 	{
-		// Emergencies override almost anything learned: dying of thirst past 0.7; starving, collapsing or terror past 0.9.
-		const auto Urgent = [&](int I, float From) { return 16.0f * std::max(0.0f, In[I] - From) / (1.0f - From); };
 		switch (static_cast<Action>(Act))
 		{
-		case Action::Forage: return 3.0f * In[0] + Urgent(0, 0.9f);
-		case Action::Hunt: return Urgent(0, 0.9f); // Starving, any food will do: which way to get it is still learned.
-		case Action::Drink: return 3.0f * In[1] + Urgent(1, 0.7f);
-		case Action::Rest: return 2.0f * In[2] + Urgent(2, 0.9f);
-		case Action::Hide: return 3.0f * In[3] + Urgent(3, 0.9f);
+		case Action::Forage: return 3.0f * In[0];
+		case Action::Drink: return 3.0f * In[1] + 16.0f * std::max(0.0f, In[1] - 0.7f) / 0.3f; // Dying of thirst overrides almost anything.
+		case Action::Rest: return 2.0f * In[2];
+		case Action::Hide: return 3.0f * In[3];
 		case Action::Socialize: return 1.5f * In[4];
 		default: return 0.0f;
 		}
@@ -2362,6 +2359,77 @@ public:
 		CheckFirsts();
 	}
 
+	// ---- Brain experiments (run_sim --experiment): never saved ----------------------------------
+	// A treatment given to a random half of the people alive now, the other half the controls, so both
+	// live in the same world. Spec is "lesion=R" (silence region R, 0-5, see RegionName), or
+	// "curiosity=F", "learning=F" or "imitation=F" (scale that trait by F; children inherit it).
+	// Returns false for a spec it doesn't know.
+	bool Treat(const std::string& Spec)
+	{
+		const size_t Eq = Spec.find('=');
+		const std::string What = Spec.substr(0, Eq);
+		const double Value = Eq == std::string::npos ? 0.0 : std::atof(Spec.c_str() + Eq + 1);
+		if (What != "lesion" && What != "curiosity" && What != "learning" && What != "imitation") return false;
+		if (What == "lesion" && (Value < 0.0 || Value >= kRegions)) return false;
+		Groups.clear();
+		for (Npc& P : Npcs)
+		{
+			const bool Treated = PersonDraw(P.Id, 31) < 0.5;
+			Groups[P.Id] = Treated;
+			if (!Treated) continue;
+			if (What == "lesion")
+			{
+				for (int h = 0; h < std::min(32, P.BrainSize()); ++h)
+					if (RegionOfNeuron(*P.Genes, h) == static_cast<int>(Value)) P.Lesions |= 1u << h;
+				continue;
+			}
+			auto G = std::make_shared<Genome>(*P.Genes);
+			const float F = static_cast<float>(Value);
+			if (What == "curiosity") G->Curiosity *= F;
+			else if (What == "learning") G->LearningRate *= F;
+			else G->Imitation *= F;
+			P.Genes = G;
+		}
+		return true;
+	}
+
+	// One CSV row per group (control, then treated): year, group, started, alive, mean wellbeing,
+	// health and children of those alive, and the share of their choices given to each action.
+	std::string ExperimentRows(int Year) const
+	{
+		std::string Out;
+		for (int g = 0; g < 2; ++g)
+		{
+			int Started = 0, Alive = 0;
+			double Well = 0.0, Health = 0.0, Kids = 0.0;
+			std::array<double, kBrainActions> Share{};
+			for (const auto& [Id, Treated] : Groups) Started += Treated == (g == 1);
+			for (const Npc& P : Npcs)
+			{
+				const auto It = Groups.find(P.Id);
+				if (It == Groups.end() || It->second != (g == 1)) continue;
+				++Alive, Well += P.Wellbeing, Health += P.Health, Kids += P.Children;
+				for (int a = 0; a < kBrainActions; ++a) Share[a] += P.LastChoice[a];
+			}
+			const double N = std::max(1, Alive);
+			Out += std::to_string(Year) + (g ? ",treated," : ",control,") + std::to_string(Started) + "," + std::to_string(Alive) + "," + Num(Well / N) + "," + Num(Health / N) + "," + Num(Kids / N);
+			for (int a = 0; a < kBrainActions; ++a) Out += "," + Num(Share[a] / N);
+			Out += "\n";
+		}
+		return Out;
+	}
+	static std::string ExperimentHeader()
+	{
+		std::string H = "year,group,started,alive,wellbeing,health,children";
+		for (int a = 0; a < kBrainActions; ++a)
+		{
+			std::string N = ActionName(a);
+			for (char& c : N) c = c == ' ' ? '_' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+			H += "," + N;
+		}
+		return H + "\n";
+	}
+
 	// ---- Thinking minds (see Minds.h) ----------------------------------------------------------
 
 	struct ThoughtCounts
@@ -2706,6 +2774,7 @@ private:
 	bool AnyScript = false;
 	std::vector<uint32_t> HolyBooks; // Faiths whose teachings have been written down.
 	uint8_t WaterSeen = 0; // Bits: first well, aqueduct, clean water and sewers.
+	std::unordered_map<uint32_t, bool> Groups; // An experiment's people: treated or control. Not saved.
 	SkillSet Ruins = 0; // What fallen states' libraries held: a later library can find and read it again.
 	bool AnySecular = false;
 	int ArtStyles = 0; // Styles of art ever begun.
