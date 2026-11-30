@@ -2483,6 +2483,7 @@ public:
 	struct ThoughtCounts
 	{
 		int Asked = 0, Answered = 0, Made = 0, Found = 0, Dreams = 0, Failed = 0, Unknown = 0;
+		int NightDreams = 0; // Dreams told from memories replayed in sleep (Dreams are ideas ahead of their time).
 	};
 	const ThoughtCounts& Thoughts() const { return MindCounts; }
 
@@ -2601,9 +2602,18 @@ public:
 			std::vector<std::string>& Past = PastThoughts[P.Id];
 			std::string Before;
 			for (const std::string& T : Past) Before += "\n- \"" + T + "\"";
+			// What comes back to them in sleep: their most replayed memories, for a dream to be made of.
+			std::string Night;
+			{
+				std::vector<const Episode*> Kept;
+				for (const Episode& Ep : P.Episodes) Kept.push_back(&Ep);
+				std::sort(Kept.begin(), Kept.end(), [](const Episode* A, const Episode* B) { return A->Replays + A->Strength > B->Replays + B->Strength; });
+				for (size_t k = 0; k < std::min<size_t>(2, Kept.size()); ++k) Night += "\n- " + EpisodeText(*Kept[k]);
+			}
 			const std::string Prompt = "You are " + Name + ", aged " + std::to_string(static_cast<int>(P.AgeYears())) + ", in a band of " +
 				std::to_string(C.Members.size()) + " people living " + Where + ". " + Life + "\n" +
 				(Before.empty() ? "" : "Things you have thought before:" + Before + "\nThink of something new this time, not the same idea again.\n") +
+				(Night.empty() ? "" : "Memories that keep coming back to you in sleep:" + Night + "\n") +
 				"Your band knows how to: " + (Known.empty() ? "nothing beyond what everyone is born knowing" : Known) + ".\n" +
 				"Materials you have come across: " + (Met.empty() ? "none yet" : Met) + ".\n" +
 				"Things your band has made: " + (Made.empty() ? "nothing yet" : Made) + ".\n" +
@@ -2614,6 +2624,7 @@ public:
 				"plainly, as someone of your time would, with no modern words. Answer with one JSON object with the keys \"thought\" (one or two sentences in "
 				"your own voice), \"way\" (the number of one way of working to try), \"material\" (a material you have come across, "
 				"for X), \"material2\" (another one for Y, or \"\") and \"work_toward\" (one thing from the list to work toward, or \"\")" +
+				(Night.empty() ? std::string() : std::string(", \"dream\" (one or two sentences: what you dreamed last night, made from those memories, or \"\")")) +
 				(Writes ? std::string(", \"writing\" (if you wish, a few sentences you write down for others to read, or \"\") and \"kind\" (prayer, poem, story, law, record or philosophy)") : std::string()) +
 				(Deeds.empty() ? std::string(".") : ", and \"deed\": one of " + Deeds + ".");
 			++MindCounts.Asked;
@@ -2631,6 +2642,12 @@ public:
 				AddEvent(Name + " has the first real thought anyone in the world has had: \"" + Thought + "\"");
 			std::string Line = "Year " + std::to_string(static_cast<long long>(Eco->Years())) + " | " + Name + " (band of " +
 				std::to_string(C.Members.size()) + ") thinks: \"" + Thought + "\"";
+			if (std::string Dream = minds::JsonString(Answer, "dream"); !Night.empty() && Dream.size() >= 10)
+			{
+				if (Dream.size() > 300) Dream.resize(300);
+				++MindCounts.NightDreams;
+				Line += " | DREAMS: \"" + Dream + "\"";
+			}
 
 			// Something to make: a way of working and the materials for it.
 			auto MaterialNamed = [&](const std::string& Text) -> int
@@ -5125,6 +5142,19 @@ private:
 	// ---- Beliefs ----------------------------------------------------------------------------
 
 	static constexpr size_t kMaxFaith = 3;
+	// A remembered moment told in words, for a mind to dream from: how old they were, the need they felt
+	// most, what they did and how it turned out against what they expected.
+	static std::string EpisodeText(const Episode& E)
+	{
+		static const char* Feel[] = {"hungry", "thirsty", "tired", "afraid", "lonely"};
+		int Most = -1;
+		int Top = 40; // In hundredths: only a need felt strongly is named.
+		for (int i = 0; i < 5; ++i)
+			if (E.Cue[static_cast<size_t>(i)] > Top) Top = E.Cue[static_cast<size_t>(i)], Most = i;
+		return "when you were " + std::to_string(static_cast<int>(E.AgeDays / 365.25)) + (Most >= 0 ? std::string(" and ") + Feel[Most] : std::string()) +
+			", you chose to " + Lower(ActionName(E.Act)) + (E.Cue[15] > 50 ? " with strangers near" : "") + ", and it went " +
+			(E.Value > 0.1f ? "far better than you hoped" : E.Value < -0.1f ? "far worse than you feared" : "much as you expected");
+	}
 	static std::string Lower(std::string S)
 	{
 		if (!S.empty()) S[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(S[0])));
