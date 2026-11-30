@@ -272,6 +272,10 @@ static void TestBrainJson()
 	const std::string T = W.Folk.BrainTracesJson();
 	EXPECT(T.find("\"role\":\"elder\"") != std::string::npos && T.find("\"rpe\"") != std::string::npos && T.find("nan") == std::string::npos);
 	EXPECT(W.Folk.BrainStatsRows(1).rfind("1,NPC,", 0) == 0);
+	// Every brain statistic has its column, and each person's friends and rivals are logged.
+	const std::string Row = W.Folk.BrainStatsRows(1), Head = earth::People::BrainStatsHeader();
+	EXPECT(std::count(Row.begin(), Row.begin() + static_cast<long>(Row.find('\n')), ',') == std::count(Head.begin(), Head.end(), ','));
+	EXPECT(J.find("\"social\":{\"spouse\":") != std::string::npos);
 	// Neuromodulators stay in range and move with each life.
 	bool Moved = false;
 	for (const earth::Npc& Q : W.Folk.All())

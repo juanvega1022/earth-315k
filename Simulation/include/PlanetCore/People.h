@@ -1712,6 +1712,14 @@ public:
 		return (L - R) / std::max(1e-6f, L + R);
 	}
 
+	// Their social network: friends (trust above 0.3) and rivals (below -0.3), apart from a spouse.
+	static std::array<int, 2> FriendsAndRivals(const Npc& P)
+	{
+		std::array<int, 2> N{};
+		for (int b = 0; b < Npc::kBonds; ++b)
+			if (P.BondWith[b] && P.BondWith[b] != P.Spouse) N[0] += P.Trust[b] > 0.3f, N[1] += P.Trust[b] < -0.3f;
+		return N;
+	}
 	static float Focus(const Npc& P) { return std::max(0.0f, 1.0f - 4.0f * (P.Noradrenaline - 0.5f) * (P.Noradrenaline - 0.5f)) * (P.Drink > 0.3f ? 0.6f : 1.0f); }
 
 	static std::array<float, kBrainActions> Respond(const Npc& P, const std::array<float, kBrainInputs>& In, int Neuron = -1, float Value = 0.0f, std::vector<float>* HiddenOut = nullptr)
@@ -1853,6 +1861,17 @@ public:
 			",\"noradrenaline\":" + Num(P.Noradrenaline) + ",\"oxytocin\":" + Num(P.Oxytocin) + ",\"resting_level\":0.5,\"learning_gate\":" +
 			Num((0.5f + P.Dopamine) * (1.0f - 1.5f * std::max(0.0f, P.Cortisol - 0.6f))) + ",\"choice_temperature\":" + Num(ArousalTemperature(P)) + ",\"bias_by_action\":[";
 		for (int a = 0; a < kBrainActions; ++a) J += std::string(a ? "," : "") + Num(ModulatorBias(P, a));
+		J += "]}";
+		// Who they are close to: the people they trust or distrust most, which the social cortex reads as loneliness and company.
+		const auto Ties = FriendsAndRivals(P);
+		J += ",\"social\":{\"spouse\":" + std::to_string(P.Spouse) + ",\"friends\":" + std::to_string(Ties[0]) + ",\"rivals\":" + std::to_string(Ties[1]) +
+			",\"loneliness\":" + Num(P.Loneliness) + ",\"reputation\":" + Num(P.Reputation) + ",\"bonds\":[";
+		for (int b = 0, n = 0; b < Npc::kBonds; ++b)
+		{
+			if (!P.BondWith[b]) continue;
+			const char* Tie = P.BondWith[b] == P.Spouse ? "spouse" : P.Trust[b] > 0.3f ? "friend" : P.Trust[b] < -0.3f ? "rival" : "acquaintance";
+			J += std::string(n++ ? "," : "") + "{\"id\":" + std::to_string(P.BondWith[b]) + ",\"trust\":" + Num(P.Trust[b]) + ",\"tie\":\"" + Tie + "\"}";
+		}
 		J += "]}";
 		double Inborn = 0.0, Learned = 0.0;
 		for (size_t k = 0; k < G.W2.size(); ++k) Inborn += std::abs(G.W2[k]), Learned += std::abs(P.LearnedW2[k]);
@@ -2018,10 +2037,10 @@ public:
 	}
 
 	// Brain statistics by kind of human, one CSV row each.
-	static const char* BrainStatsHeader() { return "year,kind,people,mean_neurons,max_neurons,weight_sparsity,action_entropy_bits,learning_rate,curiosity,imitation,kindness,learned_share,mean_abs_rpe,dopamine,serotonin,cortisol,noradrenaline,oxytocin,hypothalamus,amygdala,social_cortex,sensory_cortex,brainstem,prefrontal,excitatory_share,episodes,memory_strength,sleep_replays,working_span,epilepsy,depression,ptsd,dementia,brain_injury,encephalitis,alcohol_addiction,silenced_neurons,seizures,eeg_delta,eeg_theta,eeg_alpha,eeg_beta,eeg_gamma,sex_hormone,growth_hormone,attention_focus,problem_solving,planning,theory_of_mind,cognition_composite,cognition_sd,left_handed,drug_addiction,tobacco_users,caffeine_users,opium_users,cannabis_users\n"; }
+	static const char* BrainStatsHeader() { return "year,kind,people,mean_neurons,max_neurons,weight_sparsity,action_entropy_bits,learning_rate,curiosity,imitation,kindness,learned_share,mean_abs_rpe,dopamine,serotonin,cortisol,noradrenaline,oxytocin,hypothalamus,amygdala,social_cortex,sensory_cortex,brainstem,prefrontal,excitatory_share,episodes,memory_strength,sleep_replays,working_span,epilepsy,depression,ptsd,dementia,brain_injury,encephalitis,alcohol_addiction,silenced_neurons,seizures,eeg_delta,eeg_theta,eeg_alpha,eeg_beta,eeg_gamma,sex_hormone,growth_hormone,attention_focus,problem_solving,planning,theory_of_mind,cognition_composite,cognition_sd,left_handed,drug_addiction,tobacco_users,caffeine_users,opium_users,cannabis_users,friends,rivals,married\n"; }
 	std::string BrainStatsRows(int Year) const
 	{
-		struct Sum { int N = 0, Max = 0; double Neurons = 0, Sparse = 0, Entropy = 0, Rate = 0, Cur = 0, Imit = 0, Kind = 0, Learned = 0, Rpe = 0, Da = 0, Se = 0, Co = 0, Na = 0, Ox = 0, Exc = 0, Epi = 0, Mem = 0, Rep = 0, Span = 0, Silent = 0, Fits = 0, Tested = 0, Sex = 0, Growth = 0, Foc = 0, Solve = 0, Plan = 0, Mind = 0, Cog = 0, Cog2 = 0, Left = 0, Addicted = 0; std::array<double, kDrugs> Users{}; std::array<double, 5> Eeg{}; std::array<double, kBrainConditions> Cond{}; std::array<double, kRegions> Reg{}; };
+		struct Sum { int N = 0, Max = 0; double Neurons = 0, Sparse = 0, Entropy = 0, Rate = 0, Cur = 0, Imit = 0, Kind = 0, Learned = 0, Rpe = 0, Da = 0, Se = 0, Co = 0, Na = 0, Ox = 0, Exc = 0, Epi = 0, Mem = 0, Rep = 0, Span = 0, Silent = 0, Fits = 0, Tested = 0, Sex = 0, Growth = 0, Foc = 0, Solve = 0, Plan = 0, Mind = 0, Cog = 0, Cog2 = 0, Left = 0, Addicted = 0, Friends = 0, Rivals = 0, Married = 0; std::array<double, kDrugs> Users{}; std::array<double, 5> Eeg{}; std::array<double, kBrainConditions> Cond{}; std::array<double, kRegions> Reg{}; };
 		std::vector<Sum> By(OtherKinds().size());
 		for (const Npc& P : Npcs)
 		{
@@ -2039,6 +2058,8 @@ public:
 			S.Epi += P.Episodes.size(), S.Span += WorkingSpan(P), S.Fits += P.Seizures;
 			S.Sex += SexHormone(P), S.Growth += GrowthHormone(P.AgeYears()), S.Foc += Focus(P), S.Left += LeftHanded(P), S.Addicted += (P.Conditions & DrugAddiction) != 0;
 			for (int K = 0; K < kDrugs; ++K) S.Users[K] += P.Hooked[K] > 0.05f;
+			const auto Ties = FriendsAndRivals(P);
+			S.Friends += Ties[0], S.Rivals += Ties[1], S.Married += P.Spouse != 0;
 			if (P.Id % 10 == 0) // A sample, as the tests take time.
 			{
 				const auto Cg = Cognition(P);
@@ -2072,6 +2093,7 @@ public:
 			Out.pop_back();
 			std::snprintf(Line, sizeof(Line), ",%.4f", S.Addicted / N), Out += Line;
 			for (double U : S.Users) std::snprintf(Line, sizeof(Line), ",%.4f", U / N), Out += Line;
+			std::snprintf(Line, sizeof(Line), ",%.3f,%.3f,%.4f", S.Friends / N, S.Rivals / N, S.Married / N), Out += Line;
 			Out += '\n';
 		}
 		return Out;
