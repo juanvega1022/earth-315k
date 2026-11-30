@@ -1254,6 +1254,7 @@ public:
 		if (Ar.Version >= 50) Ar.Io(Protests);
 		if (Ar.Version >= 51) Ar.Io(Inheritances);
 		if (Ar.Version >= 52) Ar.Io(Divorces);
+		if (Ar.Version >= 60) Ar.Io(Ruins);
 		if (Ar.Version >= 48) Ar.Io(FarmSeen);
 		else if (Ar.IsReading()) FarmSeen = 0x3F; // An old world has long passed these steps; don't announce them all at once.
 		if (Ar.Version >= 46) Ar.Io(HolyWars), Ar.Io(Conversions), Ar.Io(Reformations), Ar.Io(Persecuted), Ar.Io(AnyTolerance);
@@ -2696,6 +2697,7 @@ private:
 	bool AnySlavery = false, AnyAbolition = false;
 	bool AnyScript = false;
 	std::vector<uint32_t> HolyBooks; // Faiths whose teachings have been written down.
+	SkillSet Ruins = 0; // What fallen states' libraries held: a later library can find and read it again.
 	bool AnySecular = false;
 	int ArtStyles = 0; // Styles of art ever begun.
 	int ArtsSeen = 0;  // Bits of ArtName kinds that have appeared.
@@ -7389,7 +7391,7 @@ private:
 	SkillSet PrintedFor(const Polity& S) const
 	{
 		static const int Printing = SkillNamed("printing");
-		SkillSet Books = S.Written;
+		SkillSet Books = S.Written | (S.Libraries ? Ruins : SkillSet(0)); // A library gathers the books of fallen states too.
 		if (Has(S.Known, Printing))
 			for (uint32_t P : S.Partners)
 				if (const Polity* T = StateById(P)) Books |= T->Written;
@@ -7643,6 +7645,7 @@ private:
 				auto From = SchoolsPerHead.find(C.TalliedState);
 				const double Took = From == SchoolsPerHead.end() ? 0.0 : From->second * static_cast<double>(C.Members.size());
 				SchoolsMoved[C.TalliedState] -= Took, SchoolsMoved[C.State] += Took;
+				if (const Polity* Old = StateById(C.TalliedState)) S->Written |= Old->Written; // A band that changes rulers keeps its books.
 			}
 			C.TalliedState = C.State;
 			S->Bands += 1;
@@ -8083,6 +8086,8 @@ private:
 				T[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(T[0])));
 				AddEvent(T);
 			}
+		for (const Polity& S : States)
+			if (S.Bands == 0) Ruins |= S.Written; // Its books outlast it, waiting in the ruins.
 		States.erase(std::remove_if(States.begin(), States.end(), [](const Polity& S) { return S.Bands == 0; }), States.end());
 		for (Polity& S : States)
 		{
