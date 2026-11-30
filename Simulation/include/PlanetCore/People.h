@@ -1561,15 +1561,12 @@ public:
 	// thirst for water, tiredness for rest, fear for cover, loneliness for company. Evolution and learning build on top.
 	static float Drive(const std::array<float, kBrainInputs>& In, int Act)
 	{
-		// Emergencies override almost anything learned: dying of thirst past 0.7; starving, collapsing or terror past 0.9.
-		const auto Urgent = [&](int I, float From) { return 16.0f * std::max(0.0f, In[I] - From) / (1.0f - From); };
 		switch (static_cast<Action>(Act))
 		{
-		case Action::Forage: return 3.0f * In[0] + Urgent(0, 0.9f);
-		case Action::Hunt: return Urgent(0, 0.9f); // Starving, any food will do: which way to get it is still learned.
-		case Action::Drink: return 3.0f * In[1] + Urgent(1, 0.7f);
-		case Action::Rest: return 2.0f * In[2] + Urgent(2, 0.9f);
-		case Action::Hide: return 3.0f * In[3] + Urgent(3, 0.9f);
+		case Action::Forage: return 3.0f * In[0];
+		case Action::Drink: return 3.0f * In[1] + 16.0f * std::max(0.0f, In[1] - 0.7f) / 0.3f; // Dying of thirst overrides almost anything.
+		case Action::Rest: return 2.0f * In[2];
+		case Action::Hide: return 3.0f * In[3];
 		case Action::Socialize: return 1.5f * In[4];
 		default: return 0.0f;
 		}
