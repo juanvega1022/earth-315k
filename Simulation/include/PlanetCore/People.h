@@ -1720,6 +1720,26 @@ public:
 			if (P.BondWith[b] && P.BondWith[b] != P.Spouse) N[0] += P.Trust[b] > 0.3f, N[1] += P.Trust[b] < -0.3f;
 		return N;
 	}
+	// The Big Five personality traits (0..1), read from each brain, its chemistry and what it chooses, the way
+	// a questionnaire would score them: openness from curiosity and exploring, conscientiousness from steady
+	// attention and serotonin's patience, extraversion from seeking company and dopamine, agreeableness from
+	// kindness and trust, neuroticism from cortisol, fear and the share of the brain given to the amygdala.
+	static std::array<float, 5> BigFive(const Npc& P)
+	{
+		const auto C = [](double V) { return static_cast<float>(std::clamp(V, 0.0, 1.0)); };
+		double Trust = 0.0;
+		int Bonds = 0;
+		for (int b = 0; b < Npc::kBonds; ++b)
+			if (P.BondWith[b]) Trust += P.Trust[b], ++Bonds;
+		int Amygdala = 0;
+		for (int h = 0; h < P.BrainSize(); ++h) Amygdala += RegionOfNeuron(*P.Genes, h) == 1;
+		const auto Share = [&](Action A) { return P.LastChoice[static_cast<int>(A)]; };
+		return {C(0.7 * P.Genes->Curiosity / 2.0 + 0.3 * std::min(1.0f, 5.0f * Share(Action::Explore))),
+			C(0.5 * Focus(P) + 0.5 * P.Serotonin),
+			C(0.5 * std::min(1.0f, 2.0f * Share(Action::Socialize)) + 0.5 * P.Dopamine),
+			C(0.5 * P.Genes->Kindness + 0.5 * (Bonds ? (Trust / Bonds + 1.0) / 2.0 : 0.5)),
+			C(0.4 * P.Cortisol + 0.3 * P.Fear + 0.3 * std::min(1.0, 3.0 * Amygdala / std::max(1, P.BrainSize())))};
+	}
 	static float Focus(const Npc& P) { return std::max(0.0f, 1.0f - 4.0f * (P.Noradrenaline - 0.5f) * (P.Noradrenaline - 0.5f)) * (P.Drink > 0.3f ? 0.6f : 1.0f); }
 
 	static std::array<float, kBrainActions> Respond(const Npc& P, const std::array<float, kBrainInputs>& In, int Neuron = -1, float Value = 0.0f, std::vector<float>* HiddenOut = nullptr)
@@ -1862,6 +1882,9 @@ public:
 			Num((0.5f + P.Dopamine) * (1.0f - 1.5f * std::max(0.0f, P.Cortisol - 0.6f))) + ",\"choice_temperature\":" + Num(ArousalTemperature(P)) + ",\"bias_by_action\":[";
 		for (int a = 0; a < kBrainActions; ++a) J += std::string(a ? "," : "") + Num(ModulatorBias(P, a));
 		J += "]}";
+		const auto Big = BigFive(P);
+		J += ",\"big_five\":{\"openness\":" + Num(Big[0]) + ",\"conscientiousness\":" + Num(Big[1]) + ",\"extraversion\":" + Num(Big[2]) +
+			",\"agreeableness\":" + Num(Big[3]) + ",\"neuroticism\":" + Num(Big[4]) + "}";
 		// Who they are close to: the people they trust or distrust most, which the social cortex reads as loneliness and company.
 		const auto Ties = FriendsAndRivals(P);
 		J += ",\"social\":{\"spouse\":" + std::to_string(P.Spouse) + ",\"friends\":" + std::to_string(Ties[0]) + ",\"rivals\":" + std::to_string(Ties[1]) +
@@ -2037,10 +2060,10 @@ public:
 	}
 
 	// Brain statistics by kind of human, one CSV row each.
-	static const char* BrainStatsHeader() { return "year,kind,people,mean_neurons,max_neurons,weight_sparsity,action_entropy_bits,learning_rate,curiosity,imitation,kindness,learned_share,mean_abs_rpe,dopamine,serotonin,cortisol,noradrenaline,oxytocin,hypothalamus,amygdala,social_cortex,sensory_cortex,brainstem,prefrontal,excitatory_share,episodes,memory_strength,sleep_replays,working_span,epilepsy,depression,ptsd,dementia,brain_injury,encephalitis,alcohol_addiction,silenced_neurons,seizures,eeg_delta,eeg_theta,eeg_alpha,eeg_beta,eeg_gamma,sex_hormone,growth_hormone,attention_focus,problem_solving,planning,theory_of_mind,cognition_composite,cognition_sd,left_handed,drug_addiction,tobacco_users,caffeine_users,opium_users,cannabis_users,friends,rivals,married\n"; }
+	static const char* BrainStatsHeader() { return "year,kind,people,mean_neurons,max_neurons,weight_sparsity,action_entropy_bits,learning_rate,curiosity,imitation,kindness,learned_share,mean_abs_rpe,dopamine,serotonin,cortisol,noradrenaline,oxytocin,hypothalamus,amygdala,social_cortex,sensory_cortex,brainstem,prefrontal,excitatory_share,episodes,memory_strength,sleep_replays,working_span,epilepsy,depression,ptsd,dementia,brain_injury,encephalitis,alcohol_addiction,silenced_neurons,seizures,eeg_delta,eeg_theta,eeg_alpha,eeg_beta,eeg_gamma,sex_hormone,growth_hormone,attention_focus,problem_solving,planning,theory_of_mind,cognition_composite,cognition_sd,left_handed,drug_addiction,tobacco_users,caffeine_users,opium_users,cannabis_users,friends,rivals,married,openness,conscientiousness,extraversion,agreeableness,neuroticism\n"; }
 	std::string BrainStatsRows(int Year) const
 	{
-		struct Sum { int N = 0, Max = 0; double Neurons = 0, Sparse = 0, Entropy = 0, Rate = 0, Cur = 0, Imit = 0, Kind = 0, Learned = 0, Rpe = 0, Da = 0, Se = 0, Co = 0, Na = 0, Ox = 0, Exc = 0, Epi = 0, Mem = 0, Rep = 0, Span = 0, Silent = 0, Fits = 0, Tested = 0, Sex = 0, Growth = 0, Foc = 0, Solve = 0, Plan = 0, Mind = 0, Cog = 0, Cog2 = 0, Left = 0, Addicted = 0, Friends = 0, Rivals = 0, Married = 0; std::array<double, kDrugs> Users{}; std::array<double, 5> Eeg{}; std::array<double, kBrainConditions> Cond{}; std::array<double, kRegions> Reg{}; };
+		struct Sum { int N = 0, Max = 0; double Neurons = 0, Sparse = 0, Entropy = 0, Rate = 0, Cur = 0, Imit = 0, Kind = 0, Learned = 0, Rpe = 0, Da = 0, Se = 0, Co = 0, Na = 0, Ox = 0, Exc = 0, Epi = 0, Mem = 0, Rep = 0, Span = 0, Silent = 0, Fits = 0, Tested = 0, Sex = 0, Growth = 0, Foc = 0, Solve = 0, Plan = 0, Mind = 0, Cog = 0, Cog2 = 0, Left = 0, Addicted = 0, Friends = 0, Rivals = 0, Married = 0; std::array<double, 5> Big{}; std::array<double, kDrugs> Users{}; std::array<double, 5> Eeg{}; std::array<double, kBrainConditions> Cond{}; std::array<double, kRegions> Reg{}; };
 		std::vector<Sum> By(OtherKinds().size());
 		for (const Npc& P : Npcs)
 		{
@@ -2060,6 +2083,8 @@ public:
 			for (int K = 0; K < kDrugs; ++K) S.Users[K] += P.Hooked[K] > 0.05f;
 			const auto Ties = FriendsAndRivals(P);
 			S.Friends += Ties[0], S.Rivals += Ties[1], S.Married += P.Spouse != 0;
+			const auto Traits = BigFive(P);
+			for (int t = 0; t < 5; ++t) S.Big[t] += Traits[t];
 			if (P.Id % 10 == 0) // A sample, as the tests take time.
 			{
 				const auto Cg = Cognition(P);
@@ -2094,6 +2119,7 @@ public:
 			std::snprintf(Line, sizeof(Line), ",%.4f", S.Addicted / N), Out += Line;
 			for (double U : S.Users) std::snprintf(Line, sizeof(Line), ",%.4f", U / N), Out += Line;
 			std::snprintf(Line, sizeof(Line), ",%.3f,%.3f,%.4f", S.Friends / N, S.Rivals / N, S.Married / N), Out += Line;
+			for (double B : S.Big) std::snprintf(Line, sizeof(Line), ",%.3f", B / N), Out += Line;
 			Out += '\n';
 		}
 		return Out;
