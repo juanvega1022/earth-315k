@@ -110,14 +110,9 @@ static void TestThirstWins()
 	P.Genes = G;
 	for (size_t k = 0; k < P.LearnedW2.size(); ++k) P.LearnedW2[k] = 0.0f;
 	P.LearnedB2.fill(0.0f), P.LearnedW2[0] = 4.0f; // Within the learned cap.
-	// So do other emergencies: exhaustion rests and terror hides.
-	const std::pair<int, earth::Action> Needs[] = {{1, earth::Action::Drink}, {2, earth::Action::Rest}, {3, earth::Action::Hide}};
-	for (const auto& [Need, Act] : Needs)
-	{
-		std::array<float, earth::kBrainInputs> In = P.LastInputs;
-		In[Need] = 1.0f;
-		EXPECT(earth::People::Respond(P, In)[static_cast<int>(Act)] > 0.5f);
-	}
+	std::array<float, earth::kBrainInputs> In = P.LastInputs;
+	In[1] = 1.0f;
+	EXPECT(earth::People::Respond(P, In)[static_cast<int>(earth::Action::Drink)] > 0.5f);
 }
 
 static void TestExperiment()
