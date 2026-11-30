@@ -135,6 +135,7 @@ int main(int Argc, char** Argv)
 	std::string AtlasPath;
 	std::string SavePath;
 	std::string ResumePath;
+	std::string Experiment, ExperimentCsv = "experiment.csv";
 	int SaveEvery = 1000;
 	bool WithPeople = true;
 	int FastDays = 1;
@@ -175,11 +176,13 @@ int main(int Argc, char** Argv)
 		else if (!std::strcmp(Argv[i], "--save") && HasValue) SavePath = Argv[++i];
 		else if (!std::strcmp(Argv[i], "--save-every") && HasValue) SaveEvery = std::max(1, std::atoi(Argv[++i]));
 		else if (!std::strcmp(Argv[i], "--resume") && HasValue) ResumePath = Argv[++i];
+		else if (!std::strcmp(Argv[i], "--experiment") && HasValue) Experiment = Argv[++i];
+		else if (!std::strcmp(Argv[i], "--experiment-csv") && HasValue) ExperimentCsv = Argv[++i];
 		else if (!std::strcmp(Argv[i], "--minds") && HasValue) Minds = std::max(0, std::atoi(Argv[++i]));
 		else if (!std::strcmp(Argv[i], "--mind-model") && HasValue) MindModel = Argv[++i];
 		else
 		{
-			std::printf("Usage: earth315k_sim [--years N] [--seed S] [--data folder] [--csv file] [--sea-level metres] [--brain file.json] [--brain-of id,id,...] [--no-people] [--fast days] [--max-people N] [--density D] [--start years-ago] [--no-ice-ages] [--languages file.txt] [--stories file.txt] [--inventions file.txt] [--report file.html] [--beliefs file.txt] [--atlas file.html] [--save file.bin] [--save-every years] [--resume file.bin] [--other-humans] [--minds N] [--mind-model name]\n");
+			std::printf("Usage: earth315k_sim [--years N] [--seed S] [--data folder] [--csv file] [--sea-level metres] [--brain file.json] [--brain-of id,id,...] [--no-people] [--fast days] [--max-people N] [--density D] [--start years-ago] [--no-ice-ages] [--languages file.txt] [--stories file.txt] [--inventions file.txt] [--report file.html] [--beliefs file.txt] [--atlas file.html] [--save file.bin] [--save-every years] [--resume file.bin] [--other-humans] [--minds N] [--mind-model name] [--experiment lesion=R|curiosity=F|learning=F|imitation=F --experiment-csv file.csv]\n");
 			std::printf("  --fast N        move everything N days at a time (1..30): coarser, much faster\n");
 			std::printf("  --max-people N  never more than N people (default: no limit but the land)\n");
 			std::printf("  --density D     people a square km of the greenest land can feed (default %g)\n", PeopleCfg.PeoplePerKm2);
@@ -239,6 +242,26 @@ int main(int Argc, char** Argv)
 		SpaceShown = Space.Events().size();
 		FirstsShown = Folk.Firsts().size() - 1;
 		std::printf("Carrying on from %s at year %d (%d years ago), with %d people.\n", ResumePath.c_str(), FirstYear, static_cast<int>(Eco.YearsAgo()), Folk.Alive());
+	}
+	// A brain experiment works on a copy of a saved world in memory: the save is only read, never written.
+	std::ofstream ExpCsv;
+	if (!Experiment.empty())
+	{
+		if (ResumePath.empty())
+		{
+			std::printf("--experiment needs --resume <save> to start from.\n");
+			return 1;
+		}
+		if (!Folk.Treat(Experiment))
+		{
+			std::printf("Unknown experiment %s. Try lesion=0..5, curiosity=F, learning=F or imitation=F.\n", Experiment.c_str());
+			return 1;
+		}
+		SavePath.clear();
+		ExpCsv.open(ExperimentCsv);
+		ExpCsv << earth::People::ExperimentHeader() << Folk.ExperimentRows(FirstYear);
+		std::printf("Experiment %s on half of the %d people alive; the other half are the controls. Results in %s. The save is not changed.\n",
+			Experiment.c_str(), Folk.Alive(), ExperimentCsv.c_str());
 	}
 	if (WithPeople)
 	{
@@ -447,6 +470,7 @@ int main(int Argc, char** Argv)
 			}
 		}
 		if (Eco.YearsAgo() < 0.0) Space.Advance(-Eco.YearsAgo(), Folk.AliveOfKind(0), Folk.StateSkills());
+		if (ExpCsv) ExpCsv << Folk.ExperimentRows(Y) << std::flush;
 		if (Csv)
 		{
 			Csv << Y << ',' << Eco.AverageLandCover() << ',' << Folk.Alive() << ',' << Folk.BandCount() << ',' << Folk.SkillsKnown() << ','
