@@ -275,7 +275,9 @@ static void TestBrainJson()
 	// Every brain statistic has its column, and each person's friends and rivals are logged.
 	const std::string Row = W.Folk.BrainStatsRows(1), Head = earth::People::BrainStatsHeader();
 	EXPECT(std::count(Row.begin(), Row.begin() + static_cast<long>(Row.find('\n')), ',') == std::count(Head.begin(), Head.end(), ','));
-	EXPECT(J.find("\"social\":{\"spouse\":") != std::string::npos);
+	EXPECT(J.find("\"social\":{\"spouse\":") != std::string::npos && J.find("\"neuroticism\"") != std::string::npos);
+	for (const earth::Npc& Q : W.Folk.All())
+		for (float Trait : earth::People::BigFive(Q)) EXPECT(Trait >= 0.0f && Trait <= 1.0f);
 	// Neuromodulators stay in range and move with each life.
 	bool Moved = false;
 	for (const earth::Npc& Q : W.Folk.All())
