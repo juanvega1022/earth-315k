@@ -813,6 +813,9 @@ public:
 	}
 	int WorldWarsSoFar() const { return WorldWars; }
 	int NuclearStates() const { return static_cast<int>(std::count_if(States.begin(), States.end(), [](const Polity& S) { return Nuclear(S); })); }
+	int WellBands() const { return static_cast<int>(std::count_if(Camps.begin(), Camps.end(), [](const Camp& C) { return !C.Members.empty() && Wells(C); })); }
+	int AqueductStates() const { return static_cast<int>(std::count_if(States.begin(), States.end(), [](const Polity& S) { return Aqueducts(S); })); }
+	int SanitationStates() const { return static_cast<int>(std::count_if(States.begin(), States.end(), [](const Polity& S) { return Sanitation(S); })); }
 	int ThinkerSchools() const { return static_cast<int>(std::count_if(States.begin(), States.end(), [](const Polity& S) { return S.Discoveries >= 3; })); }
 	// Everyone killed by quakes, tsunamis, storms, floods and droughts; and how many of each there have been.
 	long long DisasterDeaths() const { return DisasterDead; }
@@ -1255,6 +1258,8 @@ public:
 		if (Ar.Version >= 51) Ar.Io(Inheritances);
 		if (Ar.Version >= 52) Ar.Io(Divorces);
 		if (Ar.Version >= 60) Ar.Io(Ruins);
+		if (Ar.Version >= 61) Ar.Io(WaterSeen);
+		else if (Ar.IsReading()) WaterSeen = 0xFF; // An old world has long passed these steps; don't announce them now.
 		if (Ar.Version >= 48) Ar.Io(FarmSeen);
 		else if (Ar.IsReading()) FarmSeen = 0x3F; // An old world has long passed these steps; don't announce them all at once.
 		if (Ar.Version >= 46) Ar.Io(HolyWars), Ar.Io(Conversions), Ar.Io(Reformations), Ar.Io(Persecuted), Ar.Io(AnyTolerance);
@@ -2700,6 +2705,7 @@ private:
 	bool AnySlavery = false, AnyAbolition = false;
 	bool AnyScript = false;
 	std::vector<uint32_t> HolyBooks; // Faiths whose teachings have been written down.
+	uint8_t WaterSeen = 0; // Bits: first well, aqueduct, clean water and sewers.
 	SkillSet Ruins = 0; // What fallen states' libraries held: a later library can find and read it again.
 	bool AnySecular = false;
 	int ArtStyles = 0; // Styles of art ever begun.
@@ -3131,8 +3137,11 @@ private:
 	static constexpr double kShoreWater = 0.5;
 	double WaterFor(const Camp& C, double Lat, double Lon) const
 	{
-		const double W = Eco->WaterAt(Lat, Lon);
-		return Fishes(C) && ShoreFood(Lat, Lon) > 0.0 ? std::max(W, kShoreWater) : W;
+		double W = Eco->WaterAt(Lat, Lon);
+		if (Fishes(C) && ShoreFood(Lat, Lon) > 0.0) W = std::max(W, kShoreWater);
+		if (Wells(C)) W = std::max(W, 0.45); // Enough that fetching water no longer wears people down.
+		if (const Polity* S = C.State ? StateById(C.State) : nullptr; S && S->Capital == C.Id && Aqueducts(*S)) W = std::max(W, 0.8);
+		return W;
 	}
 
 	static int64_t GridKey(int Row, int Col) { return static_cast<int64_t>(Row) * 360 + ((Col % 360) + 360) % 360; }
@@ -5425,6 +5434,7 @@ private:
 	// Notes skills nobody alive knows any more.
 	void NoteSkills()
 	{
+		NoteWater(nullptr);
 		SkillSet Now = 0;
 		for (const Npc& P : Npcs)
 		{
@@ -6427,6 +6437,33 @@ private:
 		static const int Medicine = SkillNamed("medicine"), Writing = SkillNamed("writing");
 		return Has(S.Known, Medicine) && Has(S.Known, Writing) ? std::max(1, S.Towns) : 0;
 	}
+	// Villages dig wells down to the ground water.
+	// shortcut: a well finds water anywhere; upgrade with a ground-water map if villages fill the deserts.
+	static bool Wells(const Camp& C)
+	{
+		static const int Villages = SkillNamed("villages");
+		return Has(C.Known, Villages);
+	}
+	// A capital city brings water in from far away along aqueducts (or qanats), once its builders can measure and level.
+	static bool Aqueducts(const Polity& S)
+	{
+		static const int Cities = SkillNamed("cities"), Maths = SkillNamed("mathematics");
+		return S.City && Has(S.Known, Cities) && Has(S.Known, Maths);
+	}
+	// The first well, aqueduct and city with clean water and sewers, each noted once.
+	void NoteWater(const Polity* S)
+	{
+		auto First = [&](int Bit, bool Now, const std::string& Text) { if (Now && !(WaterSeen & Bit)) WaterSeen |= static_cast<uint8_t>(Bit), AddEvent(Text); };
+		if (!S)
+		{
+			for (const Camp& C : Camps)
+				if (!C.Members.empty() && Wells(C)) { First(1, true, "The first well: a village digs down to the water under its feet"); break; }
+			return;
+		}
+		First(2, Aqueducts(*S), "The first aqueduct brings water from far away into the city of " + PersonName(S->City) + " in " + StateName(*S));
+		First(4, Sanitation(*S), "The first clean water and sewers, in the city of " + PersonName(S->City) + " in " + StateName(*S) + ": fewer people catch sicknesses from dirty water");
+	}
+
 	// Clean water and sewers: cities with medicine and steam pumps.
 	static bool Sanitation(const Polity& S)
 	{
@@ -7870,6 +7907,7 @@ private:
 				NoteState(S, PersonName(S.RulerName) + " makes the city of " + PersonName(S.City) + " the capital of " + StateName(S));
 			}
 			Institutions(S);
+			NoteWater(&S);
 			TakeScript(S);
 			Culture(S);
 			Politics(S, Seat);
