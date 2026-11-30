@@ -755,6 +755,7 @@ static void TestStates()
 		}
 	EXPECT(HasFirst(Folk, "The first chiefdom in the world"));
 	EXPECT(Folk.PolityCount() > 0);
+	EXPECT(HasFirst(Folk, "The first well") && Folk.WellBands() > 0); // Farming villages dig wells.
 	for (const earth::Camp& C : Folk.AllCamps()) EXPECT(C.State == 0 || Folk.StateById(C.State) != nullptr);
 	EXPECT(Folk.StatesText().find("Ruler: ") != std::string::npos);
 	// The ruler of the biggest state thinks for it, and its law is kept.
