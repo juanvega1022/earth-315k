@@ -3208,7 +3208,6 @@ private:
 	{
 		double W = Eco->WaterAt(Lat, Lon);
 		if (Fishes(C) && ShoreFood(Lat, Lon) > 0.0) W = std::max(W, kShoreWater);
-		if (Wells(C)) W = std::max(W, 0.45); // Enough that fetching water no longer wears people down.
 		if (const Polity* S = C.State ? StateById(C.State) : nullptr; S && S->Capital == C.Id && Aqueducts(*S)) W = std::max(W, 0.8);
 		return W;
 	}
@@ -6507,7 +6506,8 @@ private:
 		return Has(S.Known, Medicine) && Has(S.Known, Writing) ? std::max(1, S.Towns) : 0;
 	}
 	// Villages dig wells down to the ground water.
-	// shortcut: a well finds water anywhere; upgrade with a ground-water map if villages fill the deserts.
+	// shortcut: wells are counted but don't add water: letting them did shrink cities by a fifth to a half in test
+	// worlds (bands stopped gathering by rivers); upgrade with a ground-water map and well depth.
 	static bool Wells(const Camp& C)
 	{
 		static const int Villages = SkillNamed("villages");
