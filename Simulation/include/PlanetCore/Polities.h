@@ -101,6 +101,9 @@ struct Polity
 	float CrimeRate = 0.0f;  // Crimes a year per 1,000 of its people.
 	uint8_t Justice = 0;     // Bits: 1 courts, 2 police, 4 prisons, 8 a written constitution, 16 juries and rights of the accused.
 	double Lat = 0.0, Lon = 0.0; // Its capital.
+	// Its customs (see CustomText): who may rule, what it does with its dead, how it meets strangers.
+	uint8_t RuleBy = 0, Dead = 0, Strangers = 0;
+	bool Customs = false; // Set once, when it is founded; they drift after.
 
 	template <class A>
 	void Serialize(A& Ar)
@@ -129,9 +132,80 @@ struct Polity
 		if (Ar.Version >= 45) Ar.Io(NoDeathPenalty);
 		if (Ar.Version >= 46) Ar.Io(Tolerant);
 		if (Ar.Version >= 47) Ar.Io(Compulsory);
+		if (Ar.Version >= 65) Ar.Io(RuleBy), Ar.Io(Dead), Ar.Io(Strangers), Ar.Io(Customs);
 		else if (Ar.IsReading()) Market = 0.0f;
 	}
 };
+
+// Customs a culture can hold, as the clause after "believed that" (Kind 0 rule, 1 the dead, 2 strangers).
+inline const char* CustomText(int Kind, int Value)
+{
+	static const char* Rule[] = {"the eldest and wisest should lead", "one royal bloodline ruled by right", "only the wealthy deserved the power to rule",
+		"the strongest warriors should rule", "priests should rule in the name of the gods", "the people should choose who rules them"};
+	static const char* Dead[] = {"the dead should be buried with their belongings for the life after", "the dead must be burned so their spirits rise with the smoke",
+		"great rulers must lie in tombs heaped with gold", "the dead belong to the birds of the sky", "the dead must be given back to the waters"};
+	static const char* Strangers[] = {"strangers are guests to be fed and sheltered", "strangers bring evil and must be driven away", "captured strangers are fit only to be slaves"};
+	if (Kind == 0) return Rule[Value % 6];
+	if (Kind == 1) return Dead[Value % 5];
+	return Strangers[Value % 3];
+}
+inline int CustomCount(int Kind) { return Kind == 0 ? 6 : Kind == 1 ? 5 : 3; }
+
+// Something a culture left behind: a tablet, a statue, tomb goods... carrying one fact about it, lying
+// buried at a place until it is found, or lost forever.
+struct Relic
+{
+	enum Status : uint8_t { Buried, Found, Destroyed };
+	double Made = 0.0; // Sim year.
+	uint32_t From = 0; // The state that made it; it lies untouched until that state is gone.
+	double Lat = 0.0, Lon = 0.0;
+	std::string Culture;   // "the Yuwee kingdom".
+	uint8_t Kind = 0;      // See RelicName.
+	uint8_t FactKind = 0;  // 0 who may rule, 1 the dead, 2 strangers, 3 its gods, 4 a law.
+	uint8_t Value = 0;     // Which custom, for kinds 0-2.
+	std::string Fact;      // The clause it shows: "only the wealthy deserved the power to rule".
+	uint8_t State = Buried;
+	double When = 0.0;     // Sim year it was found or lost.
+	std::string By;        // Who found it.
+	std::string Reading;   // What the finders took it to mean.
+	bool Misread = false;
+	std::string Cause;     // How it was lost forever.
+	bool Seen = false;     // Someone saw it before it was lost.
+	bool LastProof = false; // When lost: nothing left in the world records this fact.
+
+	template <class A>
+	void Serialize(A& Ar)
+	{
+		Ar.Io(Made), Ar.Io(From), Ar.Io(Lat), Ar.Io(Lon), Ar.Io(Culture), Ar.Io(Kind), Ar.Io(FactKind), Ar.Io(Value), Ar.Io(Fact), Ar.Io(State), Ar.Io(When);
+		Ar.Io(By), Ar.Io(Reading), Ar.Io(Misread), Ar.Io(Cause), Ar.Io(Seen), Ar.Io(LastProof);
+	}
+};
+inline const char* RelicName(int Kind)
+{
+	static const char* Names[] = {"a clay tablet", "a carved statue", "tomb goods", "a hoard of coins", "a book", "the ruins of a city", "a stone law code", "a temple"};
+	return Names[Kind % 8];
+}
+
+// One key moment in the world's history book.
+struct HistoryEntry
+{
+	enum Type : uint8_t { CultureRises, GreatEvent, CultureFalls, ArtifactLeft, ArtifactFound, ArtifactLost, IdeaRevived };
+	double Year = 0.0; // Sim year.
+	uint8_t Kind = GreatEvent;
+	float Weight = 1.0f; // How much it matters, for keeping only the key points.
+	std::string Text;
+
+	template <class A>
+	void Serialize(A& Ar)
+	{
+		Ar.Io(Year), Ar.Io(Kind), Ar.Io(Weight), Ar.Io(Text);
+	}
+};
+inline const char* HistoryTypeName(int T)
+{
+	static const char* Names[] = {"culture_rises", "great_event", "culture_falls", "artifact_left", "artifact_found", "artifact_lost_forever", "idea_revived"};
+	return Names[T % 7];
+}
 
 // One year's fighting in a war, remembered after the states are gone.
 struct Battle
