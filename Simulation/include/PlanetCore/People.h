@@ -7555,7 +7555,8 @@ private:
 		case Democracy: return 5;
 		case Dictatorship: return 3;
 		case Theocracy: return 4;
-		default: return 0;
+		default: // A chieftain's people: the rich, the warlike or the devout put their own in charge; otherwise the elders lead.
+			return S.Inequality > 2.0f ? 2 : (S.Enemy || S.Conquests > 0) ? 3 : (S.Faith && S.Monuments > 0) ? 4 : 0;
 		}
 	}
 	static uint8_t NaturalStrangers(const Polity& S) { return S.Slavery ? 2 : (S.Tolerant || S.Partners.size() >= 2) ? 0 : 1; }
@@ -7565,6 +7566,7 @@ private:
 		{
 			S.Customs = true, S.RuleBy = NaturalRule(S), S.Strangers = NaturalStrangers(S);
 			S.Dead = static_cast<uint8_t>((Seat.Words[4] + S.Id) % 5);
+			if (S.Tier >= Kingdom && Eco->Years() - S.Founded < 5.0) Rises(S); // Born a kingdom (a break-away, or a conquest's heir).
 			return;
 		}
 		auto Shift = [&](uint8_t& Field, int Kind, uint8_t Want)
@@ -7575,6 +7577,11 @@ private:
 		};
 		Shift(S.RuleBy, 0, NaturalRule(S));
 		Shift(S.Strangers, 2, NaturalStrangers(S));
+	}
+	void Rises(const Polity& S)
+	{
+		AddHistory(HistoryEntry::CultureRises, 6.0f, StateName(S) + " rises. Its people hold that " + std::string(CustomText(0, S.RuleBy)) + ", that " +
+			CustomText(1, S.Dead) + ", and that " + CustomText(2, S.Strangers));
 	}
 	std::string GodsFact(uint32_t Faith) const
 	{
@@ -7588,6 +7595,10 @@ private:
 		if (Relics.size() >= 50000) return; // shortcut: a cap on memory; raise it if long runs fill it.
 		Relic R;
 		R.Made = Eco->Years(), R.Lat = S.Lat, R.Lon = S.Lon, R.Culture = StateName(S);
+		if (R.Lat == 0.0 && R.Lon == 0.0) // A state whose capital wasn't placed this year: find the capital's camp.
+			for (const Camp& C : Camps)
+				if (C.Id == S.Capital) R.Lat = C.Lat, R.Lon = C.Lon;
+		if (R.Lat == 0.0 && R.Lon == 0.0) return;
 		R.Kind = Kind, R.FactKind = FactKind, R.Value = Value, R.Fact = Fact, R.From = S.Id;
 		Relics.push_back(R);
 		if (S.Tier >= Empire) AddHistory(HistoryEntry::ArtifactLeft, 1.5f, R.Culture + " leaves " + RelicName(Kind) + RelicShows(R));
@@ -7662,7 +7673,7 @@ private:
 			if (Cause.empty()) continue;
 			R.State = Relic::Destroyed, R.When = Now, R.Cause = Cause;
 			R.LastProof = std::none_of(Relics.begin(), Relics.end(), [&R](const Relic& O) { return &O != &R && O.State != Relic::Destroyed && O.Culture == R.Culture && O.Fact == R.Fact; });
-			std::string T = RelicName(R.Kind) + std::string(" of ") + R.Culture + " is " + Cause;
+			std::string T = RelicName(R.Kind) + std::string(" of ") + R.Culture + (R.Kind == 2 || R.Kind == 5 ? " are " : " is ") + Cause;
 			AddHistory(HistoryEntry::ArtifactLost, R.LastProof ? 3.0f : 1.5f, T + (R.LastProof ? "; nothing left in the world remembers that " + R.Culture + " held that " + R.Fact : ""));
 		}
 	}
@@ -8432,9 +8443,7 @@ private:
 				std::string T = Was + " grows into " + StateName(S) + ", with " + std::to_string(S.Bands) + " bands and " + std::to_string(S.Members) + " people";
 				T[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(T[0])));
 				NoteState(S, T);
-				if (S.Tier == Kingdom)
-					AddHistory(HistoryEntry::CultureRises, 4.0f, StateName(S) + " rises. Its people hold that " + std::string(CustomText(0, S.RuleBy)) + ", that " +
-						CustomText(1, S.Dead) + ", and that " + CustomText(2, S.Strangers));
+				if (S.Tier == Kingdom) Rises(S);
 				else AddHistory(HistoryEntry::GreatEvent, 3.0f + S.Tier, T);
 			}
 			if (!S.City && Has(Seat.Known, Cities))
@@ -8664,9 +8673,11 @@ private:
 				std::string T = StateName(S) + " falls, " + std::to_string(static_cast<int>(Year - S.Founded)) + " years after it was founded";
 				T[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(T[0])));
 				Events.push_back({Eco->Years(), T});
-				AddHistory(HistoryEntry::CultureFalls, 4.0f + S.Tier + static_cast<float>(std::min(3.0, (Year - S.Founded) / 300.0)),
+				AddHistory(HistoryEntry::CultureFalls, 3.0f + S.Tier + static_cast<float>(std::min(3.0, (Year - S.Founded) / 100.0)),
 					T + ". Its people had held that " + CustomText(0, S.RuleBy) + "; its ruins are left to the earth");
-				LeaveRelic(S, 5, 0, S.RuleBy, CustomText(0, S.RuleBy));
+				if (const int Fact = static_cast<int>(Dice.Next() % 3); Fact == 0) LeaveRelic(S, 5, 0, S.RuleBy, CustomText(0, S.RuleBy));
+				else if (Fact == 1) LeaveRelic(S, 5, 1, S.Dead, CustomText(1, S.Dead));
+				else LeaveRelic(S, 5, 2, S.Strangers, CustomText(2, S.Strangers));
 				static const int Letters = SkillNamed("writing"), Press = SkillNamed("printing");
 				if (Has(S.Known, Letters))
 				{
