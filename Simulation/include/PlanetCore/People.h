@@ -4510,6 +4510,10 @@ private:
 			const float D = static_cast<float>(0.02 * Days);
 			Child.Feel(Other.Id, D);
 			Other.Feel(Child.Id, D);
+			// Play is practice: chasing, hiding and make-believe hunts build skill, and the younger copy the older.
+			const float Practice = static_cast<float>(0.0001 * Days);
+			Child.HuntSkill = std::min(1.0f, Child.HuntSkill + Practice), Child.ForageSkill = std::min(1.0f, Child.ForageSkill + Practice);
+			if (Other.AgeDays > Child.AgeDays) Blend(Child, Other, static_cast<float>(OverDays(0.01, Days)));
 		}
 	}
 
