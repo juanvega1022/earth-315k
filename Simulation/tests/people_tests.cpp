@@ -825,6 +825,7 @@ static void TestStates()
 	// Each state says how its news travels; rumours that took hold or were caught are counted.
 	EXPECT(Folk.StatesText().find("  News travels by ") != std::string::npos);
 	EXPECT(Folk.RumoursSoFar() >= 0 && Folk.DebunkedSoFar() >= 0 && Folk.FreePressStates() >= 0);
+	EXPECT(Folk.MoralGodStates() <= Folk.PolityCount());
 	// States near each other open trade (once there are two to trade).
 	auto Living = [&Folk] { int N = 0; for (const earth::Polity& S : Folk.AllStates()) N += S.Bands > 0; return N; };
 	for (int y = 0; y < 80 && Living() < 2; ++y)
