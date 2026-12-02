@@ -2715,12 +2715,14 @@ public:
 			// Something to work toward: a skill the band is ready for. A mind set on it finds it far
 			// sooner than chance would, the quicker the less it took real people.
 			const std::string Aim = Lower(minds::JsonString(Answer, "work_toward"));
-			int Goal = -1;
-			for (size_t k = 0; k < Skills.size() && !Aim.empty(); ++k)
-				if (Aim == Lower(Skills[k].Name)) Goal = static_cast<int>(k);
+			const int Goal = SkillMeant(Aim, C.Known);
 			constexpr int kPlanting = 25;
-			if (Aim.empty())
+			if (Aim.empty() || Toward.empty())
 			{
+			}
+			else if (Goal >= 0 && Knows(C.Known, Goal))
+			{
+				Line += " | works toward " + Aim + ", which the band already knows";
 			}
 			else if (Goal < 0 || !CanDiscover(C.Known, Goal))
 			{
@@ -5154,6 +5156,27 @@ private:
 		return "when you were " + std::to_string(static_cast<int>(E.AgeDays / 365.25)) + (Most >= 0 ? std::string(" and ") + Feel[Most] : std::string()) +
 			", you chose to " + Lower(ActionName(E.Act)) + (E.Cue[15] > 50 ? " with strangers near" : "") + ", and it went " +
 			(E.Value > 0.1f ? "far better than you hoped" : E.Value < -0.1f ? "far worse than you feared" : "much as you expected");
+	}
+	// The skill a mind means by its words: an exact name, else one ready to find that the words
+	// name or are part of ("better pottery" -> pottery), else one already known; -1 if none.
+	static int SkillMeant(const std::string& Words, const SkillSet& Known)
+	{
+		std::string W;
+		for (char Ch : Words)
+			if (std::isalnum(static_cast<unsigned char>(Ch)) || Ch == ' ' || Ch == '-') W += static_cast<char>(std::tolower(static_cast<unsigned char>(Ch)));
+		if (W.size() < 3) return -1;
+		int Best = -1;
+		for (int Pass = 0; Pass < 3 && Best < 0; ++Pass)
+			for (size_t k = 0; k < AllSkills().size() && Best < 0; ++k)
+			{
+				std::string N = AllSkills()[k].Name;
+				for (char& Ch : N) Ch = static_cast<char>(std::tolower(static_cast<unsigned char>(Ch)));
+				const bool Ready = CanDiscover(Known, static_cast<int>(k));
+				if (Pass == 0 ? W == N : Pass == 1 ? Ready && (W.find(N) != std::string::npos || N.find(W) != std::string::npos)
+							  : Knows(Known, static_cast<int>(k)) && (W.find(N) != std::string::npos || (W.size() >= 4 && N.find(W) != std::string::npos)))
+					Best = static_cast<int>(k);
+			}
+		return Best;
 	}
 	static std::string Lower(std::string S)
 	{
