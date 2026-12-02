@@ -42,6 +42,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <map>
 #include <vector>
 
 namespace earth
@@ -814,6 +815,93 @@ public:
 	int WorldWarsSoFar() const { return WorldWars; }
 	int NuclearStates() const { return static_cast<int>(std::count_if(States.begin(), States.end(), [](const Polity& S) { return Nuclear(S); })); }
 	int RumoursSoFar() const { return Rumours; }
+	// Living kingdoms, empires and nations: each a culture with its own customs.
+	int Cultures() const { return static_cast<int>(std::count_if(States.begin(), States.end(), [](const Polity& S) { return S.Bands > 0 && S.Tier >= Kingdom; })); }
+	int RelicsIn(uint8_t State) const { return static_cast<int>(std::count_if(Relics.begin(), Relics.end(), [State](const Relic& R) { return R.State == State; })); }
+	const std::vector<Relic>& AllRelics() const { return Relics; }
+	const std::vector<HistoryEntry>& AllHistory() const { return History; }
+	// The key points of history: each thousand years, its 10 weightiest moments in order.
+	std::vector<std::vector<const HistoryEntry*>> HistoryEras() const
+	{
+		std::map<long long, std::vector<const HistoryEntry*>> Eras;
+		for (const HistoryEntry& H : History) Eras[static_cast<long long>(std::floor(H.Year / 1000.0))].push_back(&H);
+		std::vector<std::vector<const HistoryEntry*>> Out;
+		for (auto& [Era, List] : Eras)
+		{
+			std::stable_sort(List.begin(), List.end(), [](const HistoryEntry* A, const HistoryEntry* B) { return A->Weight > B->Weight; });
+			if (List.size() > 10) List.resize(10);
+			std::stable_sort(List.begin(), List.end(), [](const HistoryEntry* A, const HistoryEntry* B) { return A->Year < B->Year; });
+			Out.push_back(List);
+		}
+		return Out;
+	}
+	std::string HistoryText() const
+	{
+		std::string Out = "THE BOOK OF THE WORLD\nOnly the key moments: at most ten for each thousand years.\n";
+		for (const auto& Era : HistoryEras())
+		{
+			const long long From = static_cast<long long>(std::floor(Era.front()->Year / 1000.0)) * 1000;
+			Out += "\n== Years " + std::to_string(From) + " to " + std::to_string(From + 999) + " (" + AgoText(static_cast<double>(From)) + ") ==\n";
+			for (const HistoryEntry* H : Era) Out += "Year " + std::to_string(static_cast<long long>(H->Year)) + ": " + H->Text + ".\n";
+		}
+		return Out;
+	}
+	std::string ChronicleJson() const
+	{
+		std::string Out = "{\"eras\": [";
+		bool FirstEra = true;
+		for (const auto& Era : HistoryEras())
+		{
+			const long long From = static_cast<long long>(std::floor(Era.front()->Year / 1000.0)) * 1000;
+			Out += std::string(FirstEra ? "" : ",") + "\n  {\"from_year\": " + std::to_string(From) + ", \"to_year\": " + std::to_string(From + 999) + ", \"when\": \"" +
+				minds::JsonEscape(AgoText(static_cast<double>(From))) + "\", \"entries\": [";
+			FirstEra = false;
+			for (size_t i = 0; i < Era.size(); ++i)
+				Out += std::string(i ? "," : "") + "\n    {\"year\": " + std::to_string(static_cast<long long>(Era[i]->Year)) + ", \"when\": \"" + minds::JsonEscape(AgoText(Era[i]->Year)) +
+					"\", \"type\": \"" + HistoryTypeName(Era[i]->Kind) + "\", \"importance\": " + std::to_string(Era[i]->Weight) + ", \"text\": \"" + minds::JsonEscape(Era[i]->Text) + ".\"}";
+			Out += "]}";
+		}
+		return Out + "\n]}\n";
+	}
+	std::string ArtifactsJson() const
+	{
+		static const char* Status[] = {"buried", "found", "destroyed"};
+		static const char* Facts[] = {"who may rule", "the dead", "strangers", "its gods", "a law"};
+		std::string Out = "{\"artifacts\": [";
+		for (size_t i = 0; i < Relics.size(); ++i)
+		{
+			const Relic& R = Relics[i];
+			char Where[64];
+			std::snprintf(Where, sizeof(Where), "%.2f, %.2f", R.Lat, R.Lon);
+			Out += std::string(i ? "," : "") + "\n  {\"what\": \"" + RelicName(R.Kind) + "\", \"culture\": \"" + minds::JsonEscape(R.Culture) + "\", \"year_made\": " +
+				std::to_string(static_cast<long long>(R.Made)) + ", \"when_made\": \"" + minds::JsonEscape(AgoText(R.Made)) + "\", \"about\": \"" + Facts[R.FactKind % 5] +
+				"\", \"fact\": \"" + minds::JsonEscape(R.Fact) + "\", \"lat_lon\": \"" + Where + "\", \"in\": \"" + LandOf(R.Lat, R.Lon) + "\", \"status\": \"" + Status[R.State % 3] + "\"";
+			if (R.State != Relic::Buried) Out += ", \"year_" + std::string(R.State == Relic::Found ? "found" : "lost") + "\": " + std::to_string(static_cast<long long>(R.When));
+			if (!R.By.empty()) Out += ", \"found_by\": \"" + minds::JsonEscape(R.By) + "\", \"read_as\": \"" + minds::JsonEscape(R.Reading) + "\", \"misread\": " + (R.Misread ? "true" : "false");
+			if (R.State == Relic::Destroyed)
+				Out += ", \"how_lost\": \"" + minds::JsonEscape(R.Cause) + "\", \"ever_seen\": " + (R.Seen ? "true" : "false") + ", \"last_proof\": " + (R.LastProof ? "true" : "false") +
+					", \"never_know\": \"" + minds::JsonEscape(NeverKnow(R)) + "\"";
+			Out += "}";
+		}
+		return Out + "\n]}\n";
+	}
+	// Every relic lost forever, oldest loss first: what the world will never know.
+	std::string LostForeverText() const
+	{
+		std::string Out = "LOST FOREVER\nEverything the cultures of the world left behind that is now gone for good.\n";
+		for (const Relic& R : Relics)
+		{
+			if (R.State != Relic::Destroyed) continue;
+			std::string What = RelicName(R.Kind);
+			What[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(What[0])));
+			Out += "\n" + What + " of " + R.Culture + ", made in year " + std::to_string(static_cast<long long>(R.Made)) + " (" + AgoText(R.Made) + ") in " + LandOf(R.Lat, R.Lon) + ".\n";
+			Out += "  It showed: " + R.Fact + ".\n";
+			Out += "  Lost in year " + std::to_string(static_cast<long long>(R.When)) + ": " + R.Cause + ". " +
+				(R.Seen ? "Before that, " + R.By + " saw it" + (R.Misread ? " and misread it." : ".") : std::string("No one ever saw it.")) + "\n";
+			Out += "  " + NeverKnow(R) + "\n";
+		}
+		return Out;
+	}
 	int MusicBands() const { return static_cast<int>(std::count_if(Camps.begin(), Camps.end(), [](const Camp& C) { return !C.Members.empty() && Music(C); })); }
 	int MoralGodStates() const { return static_cast<int>(std::count_if(States.begin(), States.end(), [](const Polity& S) { return S.Bands > 0 && MoralGods(S); })); }
 	int DebunkedSoFar() const { return Debunked; }
@@ -1269,6 +1357,15 @@ public:
 		else if (Ar.IsReading()) WaterSeen = 0xFF; // An old world has long passed these steps; don't announce them now.
 		if (Ar.Version >= 63) Ar.Io(AnyMoralGods);
 		if (Ar.Version >= 64) Ar.Io(AnyMusic);
+		if (Ar.Version >= 65) Ar.Io(Relics), Ar.Io(History);
+		else if (Ar.IsReading()) // Start the history book from what the world already remembers.
+		{
+			for (const EcoEvent& E : Events)
+			{
+				if (E.Text.find(" falls, ") != std::string::npos) History.push_back({E.Year, HistoryEntry::CultureFalls, 4.0f, E.Text});
+				else if (E.Text.find("first") != std::string::npos || E.Text.find("First") != std::string::npos) History.push_back({E.Year, HistoryEntry::GreatEvent, 2.5f, E.Text});
+			}
+		}
 		else if (Ar.IsReading()) AnyMusic = true;
 		else if (Ar.IsReading()) AnyMoralGods = true; // Don't announce the first in a world long past it.
 		if (Ar.Version >= 62) Ar.Io(Rumours), Ar.Io(Debunked), Ar.Io(MediaSeen);
@@ -2841,6 +2938,8 @@ private:
 	int NextStateMark = 10;
 	int NextCityMark = 100;
 	std::vector<Battle> Battles; // The latest years of fighting, oldest first.
+	std::vector<Relic> Relics;          // What cultures left behind, found or not.
+	std::vector<HistoryEntry> History;  // The key moments of the world's history.
 	long long WarDead = 0, Refugees = 0;
 	int DeadliestBattle = 0;
 	int NextWarmMark = 1;
@@ -3072,7 +3171,28 @@ private:
 		return J + "]";
 	}
 
-	void AddEvent(const std::string& Text) { Events.push_back({Eco->Years(), Text}); }
+	void AddEvent(const std::string& Text)
+	{
+		Events.push_back({Eco->Years(), Text});
+		if (Text.find("first") != std::string::npos || Text.find("First") != std::string::npos) AddHistory(HistoryEntry::GreatEvent, 2.5f, Text);
+	}
+	// A key moment for the history book. Each thousand years keeps its 20 weightiest; the book shows 10.
+	void AddHistory(uint8_t Kind, float Weight, std::string Text)
+	{
+		if (Text.empty()) return;
+		Text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(Text[0])));
+		const double Year = Eco->Years();
+		History.push_back({Year, Kind, Weight, Text});
+		const long long Era = static_cast<long long>(std::floor(Year / 1000.0));
+		int InEra = 0;
+		size_t Least = History.size();
+		for (size_t i = History.size(); i-- > 0 && static_cast<long long>(std::floor(History[i].Year / 1000.0)) == Era;)
+		{
+			++InEra;
+			if (Least == History.size() || History[i].Weight < History[Least].Weight) Least = i;
+		}
+		if (InEra > 20) History.erase(History.begin() + static_cast<std::ptrdiff_t>(Least));
+	}
 
 	// Chance of something with daily chance P happening at least once in Days days.
 	static double OverDays(double P, int Days)
@@ -7419,6 +7539,139 @@ private:
 	// strangers, and its faith comes to hold that the gods watch and judge every deed. Fewer crimes and
 	// revolts follow (moralizing gods appear in the record after societies reach about that size).
 	static bool MoralGods(const Polity& S) { return S.Faith && S.Tier >= Kingdom && S.RealPeople >= 1.0e6 && S.Secular < 0.5f; }
+	// Customs: set at founding from how the state is ruled and its founders' ways; who rules and how strangers
+	// are met drift toward how it is really run, and a kingdom's change of heart goes in the history book.
+	static uint8_t NaturalRule(const Polity& S)
+	{
+		switch (S.Gov)
+		{
+		case Monarchy: return S.Inequality > 2.5f ? 2 : 1;
+		case Aristocracy: return 2;
+		case Republic:
+		case Democracy: return 5;
+		case Dictatorship: return 3;
+		case Theocracy: return 4;
+		default: return 0;
+		}
+	}
+	static uint8_t NaturalStrangers(const Polity& S) { return S.Slavery ? 2 : (S.Tolerant || S.Partners.size() >= 2) ? 0 : 1; }
+	void Customs(Polity& S, const Camp& Seat)
+	{
+		if (!S.Customs)
+		{
+			S.Customs = true, S.RuleBy = NaturalRule(S), S.Strangers = NaturalStrangers(S);
+			S.Dead = static_cast<uint8_t>((Seat.Words[4] + S.Id) % 5);
+			return;
+		}
+		auto Shift = [&](uint8_t& Field, int Kind, uint8_t Want)
+		{
+			if (Field == Want || !Dice.Chance(0.02)) return;
+			Field = Want;
+			if (S.Tier >= Kingdom) AddHistory(HistoryEntry::GreatEvent, 3.0f, StateName(S) + " comes to believe that " + CustomText(Kind, Want));
+		};
+		Shift(S.RuleBy, 0, NaturalRule(S));
+		Shift(S.Strangers, 2, NaturalStrangers(S));
+	}
+	std::string GodsFact(uint32_t Faith) const
+	{
+		const BeliefRecord& B = BeliefLog[Faith - 1];
+		std::string T = BeliefGloss(B.Subject, B.Claim, B.Practice);
+		if (!T.empty()) T[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(T[0])));
+		return T;
+	}
+	void LeaveRelic(const Polity& S, uint8_t Kind, uint8_t FactKind, uint8_t Value, const std::string& Fact)
+	{
+		if (Relics.size() >= 50000) return; // shortcut: a cap on memory; raise it if long runs fill it.
+		Relic R;
+		R.Made = Eco->Years(), R.Lat = S.Lat, R.Lon = S.Lon, R.Culture = StateName(S);
+		R.Kind = Kind, R.FactKind = FactKind, R.Value = Value, R.Fact = Fact, R.From = S.Id;
+		Relics.push_back(R);
+		if (S.Tier >= Empire) AddHistory(HistoryEntry::ArtifactLeft, 1.5f, R.Culture + " leaves " + RelicName(Kind) + RelicShows(R));
+	}
+	static std::string LandOf(double Lat, double Lon)
+	{
+		static const char* Lands[6] = {"Africa", "Asia", "Europe", "Australia", "the Americas", "a far land"};
+		return Lands[std::clamp(RegionOf(Lat, Lon), 0, 5)];
+	}
+	static std::string RelicShows(const Relic& R)
+	{
+		return R.FactKind == 4 ? " carved with its law: " + R.Fact : R.FactKind == 3 ? " telling that " + R.Fact : " showing that " + R.Fact;
+	}
+	// Once a year: buried relics may be lost forever (the sea rises over them, sand, rot, war), or found by
+	// people living near: by chance, by farmers' ploughs, or by scholars digging on purpose. Finders may read
+	// them wrongly, and a kingdom may take up the belief it read.
+	void Unearth()
+	{
+		static const int Letters = SkillNamed("writing"), Farming = SkillNamed("farming");
+		const double Now = Eco->Years();
+		for (Relic& R : Relics)
+		{
+			if (R.State != Relic::Buried || StateById(R.From)) continue; // Still standing and cared for while its people live.
+			std::string Cause;
+			const double Decay = R.Kind == 4 ? 1.0 / 300.0 : R.Kind == 2 ? 1.0 / 10000.0 : R.Kind == 0 ? 1.0 / 20000.0 : 1.0 / 40000.0;
+			if (!Eco->IsLand(R.Lat, R.Lon)) Cause = "swallowed by the rising sea";
+			else if (Dice.Chance(Decay)) Cause = std::abs(R.Lat) > 15.0 && std::abs(R.Lat) < 35.0 ? "buried forever under drifting sand" : R.Kind == 4 ? "rotted away to nothing" : "crumbled to dust with age";
+			else
+				for (int N : CampSlotsNear(R.Lat, R.Lon, 40.0))
+				{
+					const Camp& C = Camps[static_cast<size_t>(N)];
+					if (C.Members.empty()) continue;
+					Polity* Home = C.State ? StateById(C.State) : nullptr;
+					if (Home && Home->Enemy && Dice.Chance(0.002)) Cause = "smashed in war";
+					else if (Dice.Chance(0.0002 * (Has(C.Known, Farming) ? 2.0 : 1.0) * (Home && Home->Universities ? 10.0 : 1.0)))
+					{
+						R.State = Relic::Found, R.When = Now, R.Seen = true;
+						R.By = Home ? StateName(*Home) : "a band that calls its land " + LandName(C, RegionOf(C.Lat, C.Lon));
+						const bool Reads = Has(C.Known, Letters);
+						if (!Reads && (R.Kind == 2 || R.Kind == 3) && Dice.Chance(0.5))
+						{
+							Cause = "looted and melted down by " + R.By;
+							break;
+						}
+						const bool Right = Dice.Chance(0.3 + (Reads ? 0.4 : 0.0) + (Home && Home->Universities ? 0.25 : 0.0));
+						R.Misread = !Right;
+						if (Right) R.Reading = R.Fact;
+						else if (R.FactKind <= 2)
+						{
+							const int Count = CustomCount(R.FactKind);
+							R.Reading = CustomText(R.FactKind, static_cast<int>((R.Value + 1 + Dice.Next() % static_cast<uint64_t>(Count - 1)) % static_cast<uint64_t>(Count)));
+						}
+						const int Later = static_cast<int>(Now - R.Made);
+						AddHistory(HistoryEntry::ArtifactFound, 3.0f + (Later > 1000 ? 1.0f : 0.0f) + (Later > 10000 ? 1.0f : 0.0f),
+							R.By + " find " + RelicName(R.Kind) + " left by " + R.Culture + " " + std::to_string(Later) + " years before" +
+								(R.Reading.empty() ? ", but can make no sense of it" : Right ? ", and read it rightly: " + R.Culture + " held that " + R.Reading
+																			   : ", and wrongly take it to show that " + R.Culture + " held that " + R.Reading));
+						// A lost custom revived.
+						if (Home && Home->Tier >= Kingdom && R.FactKind <= 2 && !R.Reading.empty() && Dice.Chance(0.15))
+						{
+							uint8_t& Field = R.FactKind == 0 ? Home->RuleBy : R.FactKind == 1 ? Home->Dead : Home->Strangers;
+							for (int v = 0; v < CustomCount(R.FactKind); ++v)
+								if (R.Reading == CustomText(R.FactKind, v) && Field != v)
+								{
+									Field = static_cast<uint8_t>(v);
+									AddHistory(HistoryEntry::IdeaRevived, 5.0f, "Moved by what they found, " + StateName(*Home) + " takes up the long-lost belief that " + R.Reading);
+								}
+						}
+					}
+					break;
+				}
+			if (Cause.empty()) continue;
+			R.State = Relic::Destroyed, R.When = Now, R.Cause = Cause;
+			R.LastProof = std::none_of(Relics.begin(), Relics.end(), [&R](const Relic& O) { return &O != &R && O.State != Relic::Destroyed && O.Culture == R.Culture && O.Fact == R.Fact; });
+			std::string T = RelicName(R.Kind) + std::string(" of ") + R.Culture + " is " + Cause;
+			AddHistory(HistoryEntry::ArtifactLost, R.LastProof ? 3.0f : 1.5f, T + (R.LastProof ? "; nothing left in the world remembers that " + R.Culture + " held that " + R.Fact : ""));
+		}
+	}
+	static std::string NeverKnow(const Relic& R)
+	{
+		if (R.FactKind == 4) return std::string(R.LastProof ? "No one will ever again read" : "Only copies elsewhere still keep") + " the law " + R.Culture + " lived by: " + R.Fact + ".";
+		return R.LastProof ? "No one will ever learn that " + R.Culture + " held that " + R.Fact + "." : "Other remains still tell that " + R.Culture + " held that " + R.Fact + ".";
+	}
+	std::string AgoText(double SimYear) const
+	{
+		const long long Ago = std::llround(Eco->YearsAgo() + Eco->Years() - SimYear);
+		return Ago > 0 ? std::to_string(Ago) + " years ago" : Ago == 0 ? std::string("in our own time") : std::to_string(-Ago) + " years after our time";
+	}
 	void Faiths(Polity& S)
 	{
 		if (!AnyMoralGods && MoralGods(S))
@@ -7733,7 +7986,15 @@ private:
 			S.Treasury -= Cost;
 			++S.Monuments;
 			static const char* Kinds[] = {"a great temple", "a tomb for its rulers", "a tall monument", "a palace", "great walls"};
-			const std::string What = Kinds[(S.Id + S.Monuments) % 5];
+			const int Which = static_cast<int>((S.Id + S.Monuments) % 5);
+			const std::string What = Kinds[Which];
+			if (S.Tier >= Kingdom)
+			{
+				if (Which == 0 && S.Faith && S.Faith <= BeliefLog.size()) LeaveRelic(S, 7, 3, 0, GodsFact(S.Faith));
+				else if (Which == 1) LeaveRelic(S, 2, 1, S.Dead, CustomText(1, S.Dead));
+				else if (Which == 4) LeaveRelic(S, 5, 2, S.Strangers, CustomText(2, S.Strangers));
+				else LeaveRelic(S, 1, 0, S.RuleBy, CustomText(0, S.RuleBy));
+			}
 			if (!AnyMonument || S.Tier >= Kingdom)
 			{
 				std::string T = Name + " raises " + What + " in the city of " + PersonName(S.City) + (AnyMonument ? "" : ", the first great building in the world");
@@ -8167,6 +8428,10 @@ private:
 				std::string T = Was + " grows into " + StateName(S) + ", with " + std::to_string(S.Bands) + " bands and " + std::to_string(S.Members) + " people";
 				T[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(T[0])));
 				NoteState(S, T);
+				if (S.Tier == Kingdom)
+					AddHistory(HistoryEntry::CultureRises, 4.0f, StateName(S) + " rises. Its people hold that " + std::string(CustomText(0, S.RuleBy)) + ", that " +
+						CustomText(1, S.Dead) + ", and that " + CustomText(2, S.Strangers));
+				else AddHistory(HistoryEntry::GreatEvent, 3.0f + S.Tier, T);
 			}
 			if (!S.City && Has(Seat.Known, Cities))
 			{
@@ -8180,6 +8445,7 @@ private:
 			Politics(S, Seat);
 			Ideas(S, Seat);
 			Faiths(S);
+			Customs(S, Seat);
 			Arts(S, Seat);
 			Crime(S);
 			Family(S);
@@ -8393,11 +8659,21 @@ private:
 			{
 				std::string T = StateName(S) + " falls, " + std::to_string(static_cast<int>(Year - S.Founded)) + " years after it was founded";
 				T[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(T[0])));
-				AddEvent(T);
+				Events.push_back({Eco->Years(), T});
+				AddHistory(HistoryEntry::CultureFalls, 4.0f + S.Tier + static_cast<float>(std::min(3.0, (Year - S.Founded) / 300.0)),
+					T + ". Its people had held that " + CustomText(0, S.RuleBy) + "; its ruins are left to the earth");
+				LeaveRelic(S, 5, 0, S.RuleBy, CustomText(0, S.RuleBy));
+				static const int Letters = SkillNamed("writing"), Press = SkillNamed("printing");
+				if (Has(S.Known, Letters))
+				{
+					if (S.Faith && S.Faith <= BeliefLog.size() && Dice.Chance(0.5)) LeaveRelic(S, Has(S.Known, Press) ? 4 : 0, 3, 0, GodsFact(S.Faith));
+					else LeaveRelic(S, Has(S.Known, Press) ? 4 : 0, 1, S.Dead, CustomText(1, S.Dead));
+				}
 			}
 		for (const Polity& S : States)
 			if (S.Bands == 0) Ruins |= S.Written; // Its books outlast it, waiting in the ruins.
 		States.erase(std::remove_if(States.begin(), States.end(), [](const Polity& S) { return S.Bands == 0; }), States.end());
+		Unearth();
 		for (Polity& S : States)
 		{
 			if (S.Enemy && !StateById(S.Enemy)) S.Enemy = 0, S.WarYears = 0;
@@ -8506,6 +8782,7 @@ private:
 			if (Law.empty()) return " | wants to give a law, but says none";
 			if (S->Laws.size() >= 5) S->Laws.erase(S->Laws.begin());
 			S->Laws.push_back(Law + " (given by " + Name + ")");
+			if (S->Tier >= Kingdom) LeaveRelic(*S, 6, 4, 0, "\"" + Law + "\"");
 			if (!AnyLaw) AnyLaw = true, AddEvent(Name + " of " + StateName(*S) + " gives the first law: \"" + Law + "\"");
 			Remember(P, "gave " + StateName(*S) + " the law: \"" + Law + "\"");
 			return " | DEED: gives the law \"" + Law + "\"";

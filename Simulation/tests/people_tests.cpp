@@ -826,6 +826,13 @@ static void TestStates()
 	EXPECT(Folk.StatesText().find("  News travels by ") != std::string::npos);
 	EXPECT(Folk.RumoursSoFar() >= 0 && Folk.DebunkedSoFar() >= 0 && Folk.FreePressStates() >= 0);
 	EXPECT(Folk.MoralGodStates() <= Folk.PolityCount());
+	// The history book keeps only key moments (10 per thousand years), and every relic is listed with its fact.
+	EXPECT(!Folk.AllHistory().empty() && Folk.HistoryText().find("THE BOOK OF THE WORLD") != std::string::npos);
+	for (const auto& Era : Folk.HistoryEras()) EXPECT(!Era.empty() && Era.size() <= 10);
+	EXPECT(Folk.ChronicleJson().find("\"eras\": [") != std::string::npos);
+	for (const earth::Relic& R : Folk.AllRelics()) EXPECT(!R.Fact.empty() && !R.Culture.empty());
+	EXPECT(Folk.RelicsIn(earth::Relic::Buried) + Folk.RelicsIn(earth::Relic::Found) + Folk.RelicsIn(earth::Relic::Destroyed) == static_cast<int>(Folk.AllRelics().size()));
+	EXPECT(Folk.LostForeverText().find("LOST FOREVER") == 0);
 	EXPECT(Folk.MusicBands() > 0 && HasFirst(Folk, "The first music")); // Bands with art make music.
 	// States near each other open trade (once there are two to trade).
 	auto Living = [&Folk] { int N = 0; for (const earth::Polity& S : Folk.AllStates()) N += S.Bands > 0; return N; };
