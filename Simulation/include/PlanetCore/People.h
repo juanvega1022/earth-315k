@@ -813,6 +813,9 @@ public:
 	}
 	int WorldWarsSoFar() const { return WorldWars; }
 	int NuclearStates() const { return static_cast<int>(std::count_if(States.begin(), States.end(), [](const Polity& S) { return Nuclear(S); })); }
+	int RumoursSoFar() const { return Rumours; }
+	int DebunkedSoFar() const { return Debunked; }
+	int FreePressStates() const { return static_cast<int>(std::count_if(States.begin(), States.end(), [](const Polity& S) { return S.Bands > 0 && Medium(S) >= 2 && FreePress(S); })); }
 	int WellBands() const { return static_cast<int>(std::count_if(Camps.begin(), Camps.end(), [](const Camp& C) { return !C.Members.empty() && Wells(C); })); }
 	int AqueductStates() const { return static_cast<int>(std::count_if(States.begin(), States.end(), [](const Polity& S) { return Aqueducts(S); })); }
 	int SanitationStates() const { return static_cast<int>(std::count_if(States.begin(), States.end(), [](const Polity& S) { return Sanitation(S); })); }
@@ -1119,6 +1122,8 @@ public:
 			if (S->Script) Out += "  Writes in the " + PersonName(S->Script) + " script\n";
 			std::snprintf(Buf, sizeof(Buf), "  People live %.0f years; welfare %.2f; %d hospitals%s\n", S->LifeExpectancy, S->Welfare, Hospitals(*S), Sanitation(*S) ? "; clean water and sewers" : "");
 			Out += Buf;
+			std::snprintf(Buf, sizeof(Buf), "  News travels by %s%s\n", MediumName(Medium(*S)), Medium(*S) >= 2 ? (FreePress(*S) ? "; the press is free" : "; the rulers control the press") : "");
+			Out += Buf;
 			if (S->Ideology || S->Revolutions) Out += "  Idea most hold: " + std::string(IdeologyName(S->Ideology)) + "; revolutions: " + std::to_string(S->Revolutions) + "\n";
 			std::snprintf(Buf, sizeof(Buf), "  Government: %s; taxes %.0f%% a year; %.0f officials; %d coups and %d civil wars so far\n", GovName(S->Gov), 100.0 * TaxRate(S->Gov),
 				OfficialsPerBand(S->Known) * S->Bands, S->Coups, S->CivilWars);
@@ -1260,6 +1265,8 @@ public:
 		if (Ar.Version >= 60) Ar.Io(Ruins);
 		if (Ar.Version >= 61) Ar.Io(WaterSeen);
 		else if (Ar.IsReading()) WaterSeen = 0xFF; // An old world has long passed these steps; don't announce them now.
+		if (Ar.Version >= 62) Ar.Io(Rumours), Ar.Io(Debunked), Ar.Io(MediaSeen);
+		else if (Ar.IsReading()) MediaSeen = 0xFF;
 		if (Ar.Version >= 48) Ar.Io(FarmSeen);
 		else if (Ar.IsReading()) FarmSeen = 0x3F; // An old world has long passed these steps; don't announce them all at once.
 		if (Ar.Version >= 46) Ar.Io(HolyWars), Ar.Io(Conversions), Ar.Io(Reformations), Ar.Io(Persecuted), Ar.Io(AnyTolerance);
@@ -2572,6 +2579,7 @@ public:
 				if (Realm) Life += P.Status == 0 ? "You are enslaved: you work for others and cannot leave. " : P.Status == 3 ? "Your family is among the rich and powerful. " : P.Status == 2 ? "Your family is comfortable, neither rich nor poor. " : "";
 			}
 			if (P.Grief > 0.3f) Life += "You are grieving someone you loved. ";
+			if (auto H = Heard.find(C.State); C.State && H != Heard.end()) Life += "News going round: " + H->second + ". ";
 			if (C.DeathsLately > 2) Life += std::to_string(C.DeathsLately) + " of your people have died lately. ";
 			if (C.SeenDanger > 0.5f) Life += "Dangerous animals are close to camp. ";
 			if (Eco->IceCover() > 0.5) Life += "The winters have grown long and hard. ";
@@ -2841,6 +2849,9 @@ private:
 	bool AnyScript = false;
 	std::vector<uint32_t> HolyBooks; // Faiths whose teachings have been written down.
 	uint8_t WaterSeen = 0; // Bits: first well, aqueduct, clean water and sewers.
+	int Rumours = 0, Debunked = 0; // False stories that took hold (each a panic), and ones readers caught.
+	uint8_t MediaSeen = 0; // Bits: the first newspaper, telegraph news, radio news, news on the internet, and the first rumour.
+	std::unordered_map<uint32_t, std::string> Heard; // Not saved: the story going round each state this year.
 	std::unordered_map<uint32_t, bool> Groups; // An experiment's people: treated or control. Not saved.
 	SkillSet Ruins = 0; // What fallen states' libraries held: a later library can find and read it again.
 	bool AnySecular = false;
@@ -7468,6 +7479,55 @@ private:
 	// which drives prices up), borrow for wars once they can bank, and default when debts grow too
 	// big. Conquering farm states take slaves until ideas of rights abolish it. When food is dear the
 	// treasury feeds the hungriest bands.
+	// How news travels in a state: 0 word of mouth, 1 heralds and letters, 2 newspapers, 3 the telegraph,
+	// 4 radio, 5 the internet.
+	static int Medium(const Polity& S)
+	{
+		static const int Writing = SkillNamed("writing"), Printing = SkillNamed("printing"), Telegraph = SkillNamed("telegraph"), Radio = SkillNamed("radio"),
+			Internet = SkillNamed("the internet");
+		return Has(S.Known, Internet) ? 5 : Has(S.Known, Radio) ? 4 : Has(S.Known, Telegraph) ? 3 : Has(S.Known, Printing) ? 2 : Has(S.Known, Writing) ? 1 : 0;
+	}
+	static bool FreePress(const Polity& S) { return S.Gov == Democracy || S.Gov == Republic; }
+	static const char* MediumName(int M)
+	{
+		static const char* Names[] = {"word of mouth", "heralds and letters", "newspapers", "the telegraph", "radio", "the internet"};
+		return Names[std::clamp(M, 0, 5)];
+	}
+	// Once a year: a frightening story goes round a state, the faster the faster news travels. Where
+	// many read and the press is free it is often caught as false; otherwise it takes hold, and a
+	// panic drives food prices up. The story is what minds in that state hear about this year.
+	void News(Polity& S)
+	{
+		Heard.erase(S.Id);
+		const int M = Medium(S);
+		static const char* Firsts[] = {"", "", "The first newspaper is printed in ", "News first travels by telegraph in ", "News is first heard on the radio in ", "News first spreads on the internet in "};
+		if (M >= 2 && !(MediaSeen & (1 << (M - 2))))
+			MediaSeen |= static_cast<uint8_t>(1 << (M - 2)), AddEvent(std::string(Firsts[M]) + StateName(S));
+		int Sick = 0, OtherFaith = 0;
+		for (const Camp& C : Camps)
+			if (C.State == S.Id) Sick += C.Sick != 0, OtherFaith += S.Faith && !Shares(C, S.Faith);
+		std::string Story;
+		const Polity* Foe = StateById(S.Enemy);
+		if (Foe) Story = "that the soldiers of " + StateName(*Foe) + " are poisoning the wells";
+		else if (Sick && OtherFaith) Story = "that the sickness was brought by those who worship other gods";
+		else if (Sick) Story = "that the sickness was sent by strangers from far away";
+		else if (S.Price > 2.0f) Story = "that the merchants are hiding grain to starve the poor";
+		else if (M >= 2 && Dice.Chance(0.1)) Story = "that the end of the world is coming within the year";
+		if (Story.empty() || !Dice.Chance(0.05 + 0.05 * M)) return;
+		const double Caught = S.Literacy * (FreePress(S) ? 0.8 : S.Gov == Dictatorship ? 0.1 : 0.4);
+		if (Dice.Chance(Caught))
+		{
+			++Debunked;
+			Heard[S.Id] = "a rumour " + Story + ", but the " + (M >= 2 ? std::string("newspapers") : std::string("learned")) + " say it is false";
+			return;
+		}
+		++Rumours;
+		S.Price *= 1.2f; // People hoard food.
+		Heard[S.Id] = "people everywhere are saying " + Story;
+		if (!(MediaSeen & 16) || (S.Tier >= Empire && M >= 2))
+			AddEvent("A rumour spreads through " + StateName(S) + " by " + MediumName(M) + ": " + Story + (MediaSeen & 16 ? "" : " (the first rumour to cause a panic)"));
+		MediaSeen |= 16;
+	}
 	void Economy(Polity& S)
 	{
 		static const int Money = SkillNamed("money"), Maths = SkillNamed("mathematics"), Farming = SkillNamed("farming");
@@ -8095,6 +8155,7 @@ private:
 			RoyalMarriage(S);
 			Nature(S);
 			Economy(S);
+			News(S);
 			// Bands too far from the capital, or who no longer speak its tongue or share its gods, may break away.
 			const double Reach = StateReachKm(S);
 			const double Order = 1.0 / (1.0 + 0.3 * static_cast<double>(S.Laws.size()) + 0.15 * OfficialsPerBand(S.Known));
