@@ -814,6 +814,7 @@ public:
 	int WorldWarsSoFar() const { return WorldWars; }
 	int NuclearStates() const { return static_cast<int>(std::count_if(States.begin(), States.end(), [](const Polity& S) { return Nuclear(S); })); }
 	int RumoursSoFar() const { return Rumours; }
+	int MoralGodStates() const { return static_cast<int>(std::count_if(States.begin(), States.end(), [](const Polity& S) { return S.Bands > 0 && MoralGods(S); })); }
 	int DebunkedSoFar() const { return Debunked; }
 	int FreePressStates() const { return static_cast<int>(std::count_if(States.begin(), States.end(), [](const Polity& S) { return S.Bands > 0 && Medium(S) >= 2 && FreePress(S); })); }
 	int WellBands() const { return static_cast<int>(std::count_if(Camps.begin(), Camps.end(), [](const Camp& C) { return !C.Members.empty() && Wells(C); })); }
@@ -1087,7 +1088,7 @@ public:
 			if (S->Faith && S->Faith <= BeliefLog.size())
 			{
 				const BeliefRecord& B = BeliefLog[S->Faith - 1];
-				Out += "  State religion: \"" + SayWord(B.Word) + "\" (" + BeliefGloss(B.Subject, B.Claim, B.Practice) + ")\n";
+				Out += "  State religion: \"" + SayWord(B.Word) + "\" (" + BeliefGloss(B.Subject, B.Claim, B.Practice) + ")" + (MoralGods(*S) ? "; its gods judge every deed" : "") + "\n";
 			}
 			if (S->House) Out += "  Ruling house: " + PersonName(S->House) + ", since ruler number " + std::to_string(S->HouseFrom) + (S->Wed && StateById(S->Wed) ? "; joined by marriage to " + StateName(*StateById(S->Wed)) : std::string()) + "\n";
 			if (auto W = Work.find(S->Id); W != Work.end())
@@ -1265,6 +1266,8 @@ public:
 		if (Ar.Version >= 60) Ar.Io(Ruins);
 		if (Ar.Version >= 61) Ar.Io(WaterSeen);
 		else if (Ar.IsReading()) WaterSeen = 0xFF; // An old world has long passed these steps; don't announce them now.
+		if (Ar.Version >= 63) Ar.Io(AnyMoralGods);
+		else if (Ar.IsReading()) AnyMoralGods = true; // Don't announce the first in a world long past it.
 		if (Ar.Version >= 62) Ar.Io(Rumours), Ar.Io(Debunked), Ar.Io(MediaSeen);
 		else if (Ar.IsReading()) MediaSeen = 0xFF;
 		if (Ar.Version >= 48) Ar.Io(FarmSeen);
@@ -2587,6 +2590,7 @@ public:
 			for (uint32_t F : C.Faith)
 				for (const BeliefRecord& R : BeliefLog)
 					if (R.Id == F) Life += "Your people believe: " + BeliefGloss(R.Subject, R.Claim, R.Practice) + ". ";
+			if (const Polity* Home = C.State ? StateById(C.State) : nullptr; Home && MoralGods(*Home)) Life += "Your gods watch and judge every deed. ";
 			// The person's place in a state, and what they could do about it.
 			const bool Rules = Realm && Realm->Ruler == P.Id;
 			std::string Deeds;
@@ -2855,6 +2859,7 @@ private:
 	std::unordered_map<uint32_t, bool> Groups; // An experiment's people: treated or control. Not saved.
 	SkillSet Ruins = 0; // What fallen states' libraries held: a later library can find and read it again.
 	bool AnySecular = false;
+	bool AnyMoralGods = false; // Someone has come to believe the gods judge every deed.
 	int ArtStyles = 0; // Styles of art ever begun.
 	int ArtsSeen = 0;  // Bits of ArtName kinds that have appeared.
 	double TreatyYear = 0.0; // When the climate treaty was agreed, 0 not yet.
@@ -7339,7 +7344,7 @@ private:
 		JusticeSeen |= J, S.Justice = J;
 		const double Towns = S.Members > 0 ? static_cast<double>(S.CityPeople) / S.Members : 0.0;
 		double Rate = 2.0 * std::min(3.0, static_cast<double>(S.Inequality)) / 1.5 * (S.Price > 1.3f ? 1.5 : 1.0) * (1.0 + Towns);
-		Rate *= ((J & 1) ? 0.7 : 1.0) * ((J & 2) ? 0.6 : 1.0) * ((J & 4) ? 0.85 : 1.0) * (1.0 - 0.3 * S.Welfare);
+		Rate *= (MoralGods(S) ? 0.85 : 1.0) * ((J & 1) ? 0.7 : 1.0) * ((J & 2) ? 0.6 : 1.0) * ((J & 4) ? 0.85 : 1.0) * (1.0 - 0.3 * S.Welfare);
 		S.CrimeRate = static_cast<float>(Rate);
 		const double Count = Rate * S.Members / 1000.0;
 		Crimes += static_cast<long long>(Count + Dice.Uniform());
@@ -7387,8 +7392,14 @@ private:
 	// Once a year: a state that writes puts its faith's teachings in a holy book (which then
 	// travels twice as well with missionaries). Where people read, study and choose their rulers,
 	// faith slowly loosens: bands drop their beliefs, and in time the state stops having one.
+	// Big gods: once a kingdom holds about a million people (on the real scale), strangers must trust
+	// strangers, and its faith comes to hold that the gods watch and judge every deed. Fewer crimes and
+	// revolts follow (moralizing gods appear in the record after societies reach about that size).
+	static bool MoralGods(const Polity& S) { return S.Faith && S.Tier >= Kingdom && S.RealPeople >= 1.0e6 && S.Secular < 0.5f; }
 	void Faiths(Polity& S)
 	{
+		if (!AnyMoralGods && MoralGods(S))
+			AnyMoralGods = true, AddEvent("The people of " + StateName(S) + " come to believe their gods watch and judge every deed: the first moralizing gods");
 		static const int Letters = SkillNamed("writing"), Printing = SkillNamed("printing");
 		const std::string Name = StateName(S);
 		if (S.Faith && S.Faith <= BeliefLog.size() && Has(S.Known, Letters) && !HasHolyBook(S.Faith) && Dice.Chance(0.05))
@@ -8158,7 +8169,7 @@ private:
 			News(S);
 			// Bands too far from the capital, or who no longer speak its tongue or share its gods, may break away.
 			const double Reach = StateReachKm(S);
-			const double Order = 1.0 / (1.0 + 0.3 * static_cast<double>(S.Laws.size()) + 0.15 * OfficialsPerBand(S.Known));
+			const double Order = (MoralGods(S) ? 0.8 : 1.0) / (1.0 + 0.3 * static_cast<double>(S.Laws.size()) + 0.15 * OfficialsPerBand(S.Known));
 			for (int c : Mine)
 			{
 				if (c == Capital) continue;
