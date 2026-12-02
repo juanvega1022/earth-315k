@@ -6789,6 +6789,7 @@ private:
 		{
 			auto A = StateDead.find(S.Id);
 			if (A != StateDead.end() && std::accumulate(A->second.begin(), A->second.end(), 0.0) >= 5.0) S.LifeExpectancy = static_cast<float>(PeriodLife(A->second, StateAlive[S.Id]));
+			else if (S.LifeExpectancy <= 0.0f) S.LifeExpectancy = static_cast<float>(LifeExpectancy); // Too few deaths yet: the world's figure.
 			// Welfare: long lives, enough food, reading, a say in who rules, peace and fairness.
 			const double Free = S.Gov == Democracy ? 1.0 : S.Gov == Republic ? 0.7 : S.Gov == Dictatorship ? 0.1 : 0.3;
 			S.Welfare = static_cast<float>(std::clamp(0.3 * std::min(1.0, S.LifeExpectancy / 80.0) + 0.2 * std::min(1.0, 1.0 / std::max(0.2, static_cast<double>(S.Price))) +
@@ -8039,7 +8040,9 @@ private:
 			}
 			// Growing up: more bands, writing, cities, laws and money.
 			const std::string Was = StateName(S);
-			if (S.Tier == Chiefdom && S.Bands >= 10 && (Has(S.Known, Writing) || Has(S.Known, Cities))) S.Tier = Kingdom;
+			// A chiefdom grows into a kingdom with ten bands, or sooner as a city-state: a walled city that writes
+			// rules its countryside as a kingdom does, however few bands live around it (Uruk, Athens).
+			if (S.Tier == Chiefdom && (Has(S.Known, Writing) || Has(S.Known, Cities)) && (S.Bands >= 10 || (S.City && Has(S.Known, Writing) && S.Bands >= 3))) S.Tier = Kingdom;
 			else if (S.Tier == Kingdom && S.Bands >= 40 && S.Conquests >= 1 && Has(S.Known, LawSkill) && Has(S.Known, Money)) S.Tier = Empire;
 			else if ((S.Tier == Kingdom || S.Tier == Empire) && S.Bands >= 20 && Has(S.Known, Printing)) S.Tier = Nation;
 			if (StateName(S) != Was)
