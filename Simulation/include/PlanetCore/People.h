@@ -814,6 +814,7 @@ public:
 	int WorldWarsSoFar() const { return WorldWars; }
 	int NuclearStates() const { return static_cast<int>(std::count_if(States.begin(), States.end(), [](const Polity& S) { return Nuclear(S); })); }
 	int RumoursSoFar() const { return Rumours; }
+	int MusicBands() const { return static_cast<int>(std::count_if(Camps.begin(), Camps.end(), [](const Camp& C) { return !C.Members.empty() && Music(C); })); }
 	int MoralGodStates() const { return static_cast<int>(std::count_if(States.begin(), States.end(), [](const Polity& S) { return S.Bands > 0 && MoralGods(S); })); }
 	int DebunkedSoFar() const { return Debunked; }
 	int FreePressStates() const { return static_cast<int>(std::count_if(States.begin(), States.end(), [](const Polity& S) { return S.Bands > 0 && Medium(S) >= 2 && FreePress(S); })); }
@@ -1267,6 +1268,8 @@ public:
 		if (Ar.Version >= 61) Ar.Io(WaterSeen);
 		else if (Ar.IsReading()) WaterSeen = 0xFF; // An old world has long passed these steps; don't announce them now.
 		if (Ar.Version >= 63) Ar.Io(AnyMoralGods);
+		if (Ar.Version >= 64) Ar.Io(AnyMusic);
+		else if (Ar.IsReading()) AnyMusic = true;
 		else if (Ar.IsReading()) AnyMoralGods = true; // Don't announce the first in a world long past it.
 		if (Ar.Version >= 62) Ar.Io(Rumours), Ar.Io(Debunked), Ar.Io(MediaSeen);
 		else if (Ar.IsReading()) MediaSeen = 0xFF;
@@ -2586,6 +2589,7 @@ public:
 			if (C.DeathsLately > 2) Life += std::to_string(C.DeathsLately) + " of your people have died lately. ";
 			if (C.SeenDanger > 0.5f) Life += "Dangerous animals are close to camp. ";
 			if (Eco->IceCover() > 0.5) Life += "The winters have grown long and hard. ";
+			if (Music(C)) Life += "In the evenings your band sings and dances around the fire. ";
 			Life += C.Store > 50.0f * static_cast<float>(C.Members.size()) ? "Your band has plenty of food put by. " : C.Store > 0.0f ? "Your band has a little food put by. " : "Your band has no food put by. ";
 			for (uint32_t F : C.Faith)
 				for (const BeliefRecord& R : BeliefLog)
@@ -2860,6 +2864,7 @@ private:
 	SkillSet Ruins = 0; // What fallen states' libraries held: a later library can find and read it again.
 	bool AnySecular = false;
 	bool AnyMoralGods = false; // Someone has come to believe the gods judge every deed.
+	bool AnyMusic = false;     // Someone has made the first instrument.
 	int ArtStyles = 0; // Styles of art ever begun.
 	int ArtsSeen = 0;  // Bits of ArtName kinds that have appeared.
 	double TreatyYear = 0.0; // When the climate treaty was agreed, 0 not yet.
@@ -5810,6 +5815,17 @@ private:
 		else if (P.Tolerance < 0.2f) P.Conditions &= static_cast<uint16_t>(~AlcoholAddiction);
 		if (P.Conditions & AlcoholAddiction) P.Health -= 0.0003f * D;
 		TakeDrugs(P, C, Days, R);
+		// Song and dance around the fire: making music together releases oxytocin and dopamine and calms stress.
+		if (Music(C) && P.LastAction == static_cast<int>(Action::Socialize))
+		{
+			const float K = static_cast<float>(OverDays(0.05, Days));
+			P.Oxytocin += (1.0f - P.Oxytocin) * K, P.Dopamine += (1.0f - P.Dopamine) * 0.4f * K, P.Cortisol -= P.Cortisol * 0.4f * K;
+		}
+	}
+	static bool Music(const Camp& C)
+	{
+		static const int Art = SkillNamed("art and ornaments");
+		return Has(C.Known, Art);
 	}
 
 	// Where each drug grew before ships carried them everywhere: tobacco in the Americas, coffee in Ethiopia and Yemen
@@ -6644,6 +6660,13 @@ private:
 		{
 			for (const Camp& C : Camps)
 				if (!C.Members.empty() && Wells(C)) { First(1, true, "The first well: a village digs down to the water under its feet"); break; }
+			for (const Camp& C : Camps)
+				if (!AnyMusic && !C.Members.empty() && Music(C))
+				{
+					AnyMusic = true;
+					AddEvent("The first music: a band that calls its land " + LandName(C, RegionOf(C.Lat, C.Lon)) + " carves a flute from a bird's bone and sings and dances around the fire");
+					break;
+				}
 			return;
 		}
 		First(2, Aqueducts(*S), "The first aqueduct brings water from far away into the city of " + PersonName(S->City) + " in " + StateName(*S));
