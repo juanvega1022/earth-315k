@@ -3009,6 +3009,9 @@ private:
 	using AgeBands = std::array<double, 20>; // Five-year age groups, the last 95 and over.
 	AgeBands WorldDead{};                     // Deaths this year by age; not saved.
 	double ThirstWaterThisYear = 0.0, ThirstWaterLastYear = 0.0; // Summed best water near those who died of thirst; not saved.
+	// Summed over last year's deaths of hunger (not saved): |latitude|, the camp's forage kg and stored kg per head,
+	// in a state, under 5, and band size.
+	std::array<double, 6> HungerThisYear{}, HungerLastYear{};
 	AgeBands DeadLastYear{};                  // The same for last year, for the numbers file; not saved.
 	int Protests = 0;      // Mass protests so far.
 	long long Inheritances = 0; // Heirs who took up a parent's station.
@@ -6353,6 +6356,13 @@ private:
 		++DeathsThisYear;
 		++CauseThisYear[static_cast<size_t>(std::clamp(Cause, 0, 4))];
 		if (Cause == 3 && !Camps.empty()) ThirstWaterThisYear += Camps[CampSlot(P.Camp)].BestWater;
+		if (Cause == 2 && !Camps.empty())
+		{
+			const Camp& C = Camps[CampSlot(P.Camp)];
+			const double Heads = std::max<size_t>(1, C.Members.size());
+			HungerThisYear[0] += std::abs(C.Lat), HungerThisYear[1] += C.ForageKg / Heads, HungerThisYear[2] += C.Store / Heads;
+			HungerThisYear[3] += C.State ? 1.0 : 0.0, HungerThisYear[4] += P.AgeYears() < 5.0 ? 1.0 : 0.0, HungerThisYear[5] += Heads;
+		}
 		const size_t Band = std::min<size_t>(19, static_cast<size_t>(std::max(0.0, P.AgeYears()) / 5.0));
 		WorldDead[Band] += 1.0;
 		if (!Camps.empty())
@@ -6970,7 +6980,7 @@ private:
 		BirthRate = BirthsAtCensus < 0 ? 0.0 : 1000.0 * static_cast<double>(Births - BirthsAtCensus) / Alive; // The first year after a start or a load is partial.
 		DeathRate = 1000.0 * static_cast<double>(DeathsThisYear) / Alive;
 		const bool Enough = DeathsThisYear >= 50 && BirthsAtCensus >= 0;
-		DeathsThisYear = 0, BirthsAtCensus = Births, DeadLastYear = WorldDead, WorldDead = AgeBands{}, ThirstWaterLastYear = ThirstWaterThisYear, ThirstWaterThisYear = 0.0, CauseLastYear = CauseThisYear, CauseThisYear = {};
+		DeathsThisYear = 0, BirthsAtCensus = Births, DeadLastYear = WorldDead, WorldDead = AgeBands{}, ThirstWaterLastYear = ThirstWaterThisYear, ThirstWaterThisYear = 0.0, HungerLastYear = HungerThisYear, HungerThisYear = {}, CauseLastYear = CauseThisYear, CauseThisYear = {};
 		for (Polity& S : States)
 		{
 			auto A = StateDead.find(S.Id);
@@ -7549,23 +7559,38 @@ private:
 	{
 		switch (S.Gov)
 		{
-		case Monarchy: return S.Inequality > 2.5f ? 2 : 1;
+		case Monarchy: return S.House ? 1 : S.Inequality > 2.5f ? 2 : MoralGods(S) ? 4 : 1;
 		case Aristocracy: return 2;
 		case Republic:
 		case Democracy: return 5;
 		case Dictatorship: return 3;
 		case Theocracy: return 4;
 		default: // A chieftain's people: the rich, the warlike or the devout put their own in charge; otherwise the elders lead.
-			return S.Inequality > 2.0f ? 2 : (S.Enemy || S.Conquests > 0) ? 3 : (S.Faith && S.Monuments > 0) ? 4 : 0;
+			return S.Inequality > 2.0f ? 2 : (S.Enemy || S.Conquests > 0) ? 3 : (MoralGods(S) || (S.Faith && S.Monuments > 0)) ? 4 : 0;
 		}
 	}
-	static uint8_t NaturalStrangers(const Polity& S) { return S.Slavery ? 2 : (S.Tolerant || S.Partners.size() >= 2) ? 0 : 1; }
+	// Strangers: slavers enslave them; traders and the tolerant welcome them; those who know mostly war drive them off.
+	static uint8_t NaturalStrangers(const Polity& S)
+	{
+		if (S.Slavery) return 2;
+		const size_t Trade = S.Partners.size() + (S.Tolerant ? 2 : 0);
+		const int War = (S.Enemy ? 2 : 0) + S.Conquests;
+		return Trade > static_cast<size_t>(War) + 1 ? 0 : War > 0 || Trade == 0 ? 1 : 0;
+	}
+	// The dead, by land and wealth: rich rulers with monuments heap tombs with gold; peoples of the cold north
+	// bury their dead; others follow their founders' own way.
+	static uint8_t NaturalDead(const Polity& S, const Camp& Seat)
+	{
+		if (S.Monuments > 0 && S.Inequality > 2.0f) return 2;
+		if (std::abs(S.Lat) > 50.0) return 0;
+		return static_cast<uint8_t>((Seat.Words[4] + Seat.Words[6]) % 5);
+	}
 	void Customs(Polity& S, const Camp& Seat)
 	{
 		if (!S.Customs)
 		{
 			S.Customs = true, S.RuleBy = NaturalRule(S), S.Strangers = NaturalStrangers(S);
-			S.Dead = static_cast<uint8_t>((Seat.Words[4] + S.Id) % 5);
+			S.Dead = NaturalDead(S, Seat);
 			if (S.Tier >= Kingdom && Eco->Years() - S.Founded < 5.0) Rises(S); // Born a kingdom (a break-away, or a conquest's heir).
 			return;
 		}
@@ -7577,6 +7602,7 @@ private:
 		};
 		Shift(S.RuleBy, 0, NaturalRule(S));
 		Shift(S.Strangers, 2, NaturalStrangers(S));
+		if (Dice.Chance(0.2)) Shift(S.Dead, 1, NaturalDead(S, Seat)); // Ways with the dead change slowest.
 	}
 	void Rises(const Polity& S)
 	{
@@ -7674,7 +7700,7 @@ private:
 			R.State = Relic::Destroyed, R.When = Now, R.Cause = Cause;
 			R.LastProof = std::none_of(Relics.begin(), Relics.end(), [&R](const Relic& O) { return &O != &R && O.State != Relic::Destroyed && O.Culture == R.Culture && O.Fact == R.Fact; });
 			std::string T = RelicName(R.Kind) + std::string(" of ") + R.Culture + (R.Kind == 2 || R.Kind == 5 ? " are " : " is ") + Cause;
-			AddHistory(HistoryEntry::ArtifactLost, R.LastProof ? 3.0f : 1.5f, T + (R.LastProof ? "; nothing left in the world remembers that " + R.Culture + " held that " + R.Fact : ""));
+			AddHistory(HistoryEntry::ArtifactLost, R.LastProof ? 5.5f : 1.5f, T + (R.LastProof ? "; nothing left in the world remembers that " + R.Culture + " held that " + R.Fact : ""));
 		}
 	}
 	static std::string NeverKnow(const Relic& R)
@@ -7750,6 +7776,9 @@ public:
 		return static_cast<int>(N);
 	}
 	// Mean best water near camp for last year's deaths of thirst (-1 if none): tells a dry camp from a planning failure.
+	// Mean over last year's hunger deaths of: 0 |latitude|, 1 camp forage kg per head, 2 stored kg per head,
+	// 3 share in a state, 4 share under 5, 5 band size; -1 if nobody starved.
+	double HungerDeath(int What) const { return CauseLastYear[2] ? HungerLastYear[static_cast<size_t>(std::clamp(What, 0, 5))] / CauseLastYear[2] : -1.0; }
 	double ThirstDeathWater() const { return CauseLastYear[3] ? ThirstWaterLastYear / CauseLastYear[3] : -1.0; }
 	int DeathsOf(int Cause) const { return CauseLastYear[static_cast<size_t>(std::clamp(Cause, 0, 4))]; }
 	int CompulsoryStates() const { int N = 0; for (const Polity& S : States) N += S.Compulsory; return N; }
@@ -8431,6 +8460,7 @@ private:
 				Seat.State = 0;
 				continue;
 			}
+			Customs(S, Seat); // Before growing up, so a kingdom rises with its own customs.
 			// Growing up: more bands, writing, cities, laws and money.
 			const std::string Was = StateName(S);
 			// A chiefdom grows into a kingdom with ten bands, or sooner as a city-state: a walled city that writes
@@ -8458,7 +8488,6 @@ private:
 			Politics(S, Seat);
 			Ideas(S, Seat);
 			Faiths(S);
-			Customs(S, Seat);
 			Arts(S, Seat);
 			Crime(S);
 			Family(S);
@@ -8673,7 +8702,7 @@ private:
 				std::string T = StateName(S) + " falls, " + std::to_string(static_cast<int>(Year - S.Founded)) + " years after it was founded";
 				T[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(T[0])));
 				Events.push_back({Eco->Years(), T});
-				AddHistory(HistoryEntry::CultureFalls, 3.0f + S.Tier + static_cast<float>(std::min(3.0, (Year - S.Founded) / 100.0)),
+				AddHistory(HistoryEntry::CultureFalls, 2.0f + S.Tier + static_cast<float>(std::min(4.0, (Year - S.Founded) / 150.0)),
 					T + ". Its people had held that " + CustomText(0, S.RuleBy) + "; its ruins are left to the earth");
 				if (const int Fact = static_cast<int>(Dice.Next() % 3); Fact == 0) LeaveRelic(S, 5, 0, S.RuleBy, CustomText(0, S.RuleBy));
 				else if (Fact == 1) LeaveRelic(S, 5, 1, S.Dead, CustomText(1, S.Dead));
