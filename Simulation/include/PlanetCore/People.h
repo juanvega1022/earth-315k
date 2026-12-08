@@ -7397,7 +7397,7 @@ private:
 				GridRemove(static_cast<int>(c));
 				C.Lat = La, C.Lon = Lo, C.DaysHere = 0;
 				GridAdd(static_cast<int>(c));
-				C.State = T->Id;
+				C.State = T->Id, S.LastLoss = 4;
 				Migrants += static_cast<long long>(C.Members.size());
 				if (!AnyMigration || (T->Tier >= Empire && Dice.Chance(0.05)))
 					AddEvent("A band leaves " + StateName(S) + " for a better life in " + StateName(*T) + (AnyMigration ? "" : ", the first to move to another land by choice"));
@@ -8361,6 +8361,7 @@ private:
 		for (int N : CampSlotsNear(Lat, Lon, 80.0))
 			if (Camps[static_cast<size_t>(N)].State == OldId && Camps[static_cast<size_t>(N)].Id != StateById(OldId)->Capital && Dice.Chance(0.5))
 				Camps[static_cast<size_t>(N)].State = NewId;
+		StateById(OldId)->LastLoss = 2;
 		Polity& New = *StateById(NewId);
 		const Polity& From = *StateById(OldId);
 		New.Rights = From.Rights, New.Compulsory = From.Compulsory; // Its people keep the rights and schooling they had,
@@ -8519,7 +8520,7 @@ private:
 				const double Km = DistanceKm(C.Lat, C.Lon, Seat.Lat, Seat.Lon);
 				if (Km > Reach * 1.3 && Dice.Chance(0.2))
 				{
-					C.State = 0;
+					C.State = 0, S.LastLoss = 1;
 					continue;
 				}
 				const double Risk = Order * (0.002 + (Understand(C, Seat) ? 0.0 : 0.01) + (S.Faith && !Shares(C, S.Faith) ? 0.01 : 0.0) + (Km > Reach ? 0.02 : 0.0));
@@ -8605,7 +8606,7 @@ private:
 						continue;
 					}
 				}
-				C.State = Win.Id;
+				C.State = Win.Id, Lose.LastLoss = 3;
 				Win.Treasury += 0.5f * C.Store, C.Store *= 0.5f; // Plunder.
 			}
 			WarDead += Fight.WinnerDead + Fight.LoserDead, Refugees += Fight.Refugees;
@@ -8710,7 +8711,11 @@ private:
 		for (const Polity& S : States)
 			if (S.Bands == 0 && S.Tier >= Kingdom && S.Conquests >= 0)
 			{
-				std::string T = StateName(S) + " falls, " + std::to_string(static_cast<int>(Year - S.Founded)) + " years after it was founded";
+				// Bands leave by drift, revolt or migration only from outside the capital, so unless war took it, the capital's own people dwindled last.
+				static const char* How[5] = {"its capital's people died out or scattered", "its far bands drifted away and then its capital's people dwindled",
+					"its bands rose in revolt and then its capital's people dwindled", "its bands and its capital were lost in war",
+					"its people moved away for a better life and its capital dwindled"};
+				std::string T = StateName(S) + " falls, " + std::to_string(static_cast<int>(Year - S.Founded)) + " years after it was founded: " + How[std::min<int>(S.LastLoss, 4)];
 				T[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(T[0])));
 				Events.push_back({Eco->Years(), T});
 				AddHistory(HistoryEntry::CultureFalls, 2.0f + S.Tier + static_cast<float>(std::min(4.0, (Year - S.Founded) / 150.0)),

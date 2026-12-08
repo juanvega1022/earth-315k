@@ -103,6 +103,7 @@ struct Polity
 	double Lat = 0.0, Lon = 0.0; // Its capital.
 	// Its customs (see CustomText): who may rule, what it does with its dead, how it meets strangers.
 	uint8_t RuleBy = 0, Dead = 0, Strangers = 0;
+	uint8_t LastLoss = 0; // How it last lost a band: 0 none, 1 drifted off, 2 revolt, 3 war, 4 moved away. Not saved.
 	bool Customs = false; // Set once, when it is founded; they drift after.
 
 	template <class A>
