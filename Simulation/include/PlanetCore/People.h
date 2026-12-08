@@ -8823,6 +8823,7 @@ private:
 		if (Rules && Deed == "law")
 		{
 			if (Law.size() > 160) Law.resize(160);
+			if (Law.find(' ') == std::string::npos) Law.clear(); // A one-word "law" (often just "law") says nothing.
 			if (Law.empty()) return " | wants to give a law, but says none";
 			if (S->Laws.size() >= 5) S->Laws.erase(S->Laws.begin());
 			S->Laws.push_back(Law + " (given by " + Name + ")");
