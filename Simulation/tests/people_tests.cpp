@@ -785,6 +785,12 @@ static void TestStates()
 	{
 		return std::string(Prompt.find("you are its ruler") != std::string::npos ? "{\"thought\": \"x\", \"deed\": \"law\", \"law\": \"Share the harvest\"}" : "{\"thought\": \"x\"}");
 	};
+	const earth::Thinker Echo = [](const std::string& Prompt)
+	{
+		return std::string(Prompt.find("you are its ruler") != std::string::npos ? "{\"thought\": \"x\", \"deed\": \"law\", \"law\": \"law\"}" : "{\"thought\": \"x\"}");
+	};
+	Folk.Think(Echo, static_cast<int>(Folk.AllCamps().size()));
+	EXPECT(Folk.StatesText().find("Law: law") == std::string::npos); // A one-word law is not kept.
 	for (int y = 0; y < 20 && Folk.StatesText().find("Law: Share the harvest") == std::string::npos; ++y) // A ruler may die before they can think.
 	{
 		Folk.Think(Lawgiver, static_cast<int>(Folk.AllCamps().size()));
