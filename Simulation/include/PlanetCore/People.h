@@ -2442,7 +2442,7 @@ public:
 
 		// Everyone who fends for themselves lives through the span; what they don't eat is left over.
 		std::vector<float> Spare(Count, 0.0f);
-		std::vector<float> ExtraFound(Count, 0.0f);
+		std::vector<float> ExtraFound(Count, 0.0f), FromStore(Count, 0.0f);
 		Pool->For(Count, [&](size_t i)
 		{
 			Npc& P = Npcs[i];
@@ -2453,11 +2453,14 @@ public:
 			if (Carer[i] < 0)
 			{
 				const float ForagePerDay = static_cast<float>(ForageYield(P, C));
-				Spare[i] = LiveThroughDays(P, &Shares[i], DailyFood[i], MeatPerDay, C.BestWater, Days, ForagePerDay, Dependents[i], &ExtraFound[i]);
+				const float StoreShare = C.Store / static_cast<float>(std::max<size_t>(1, C.Members.size())); // An even share, so bands can eat side by side.
+				Spare[i] = LiveThroughDays(P, &Shares[i], DailyFood[i], MeatPerDay, C.BestWater, Days, ForagePerDay, Dependents[i], &ExtraFound[i], StoreShare, &FromStore[i]);
 			}
 		});
 		for (size_t i = 0; i < Count; ++i)
 		{
+			Camp& C = Camps[CampSlot(Npcs[i].Camp)];
+			C.Store = std::max(0.0f, C.Store - FromStore[i]);
 			if (ExtraFound[i] > 0.0f)
 			{
 				GatherFrom(Camps[CampSlot(Npcs[i].Camp)], ExtraFound[i]);
@@ -4660,9 +4663,10 @@ private:
 	// being looked after), gathering DailyFood a day and getting Meat a day from the camp. Extra
 	// days needed for fetching water and resting earn nothing. If that isn't enough to feed itself
 	// and the Dependents it looks after, it spends spare days gathering (ForagePerDay full time),
-	// adding what it gathers that way to ExtraFound. Returns the food left over at the end.
+	// adding what it gathers that way to ExtraFound. Still short, it eats from its band's store, up to
+	// StoreShare, adding what it takes to FromStore. Returns the food left over at the end.
 	float LiveThroughDays(Npc& P, const std::array<float, kBrainActions>* Shares, float DailyFood, float Meat, float BestWater, int Days,
-		float ForagePerDay = 0.0f, int Dependents = 0, float* ExtraFound = nullptr) const
+		float ForagePerDay = 0.0f, int Dependents = 0, float* ExtraFound = nullptr, float StoreShare = 0.0f, float* FromStore = nullptr) const
 	{
 		// Food burned a day, and the effort that builds tiredness, for each action.
 		static const float Burns[kBrainActions] = {0.27f, 0.32f, 0.27f, 0.22f, 0.27f, 0.32f, 0.27f, 0.27f, 0.25f, 0.30f, 0.35f};
@@ -4722,6 +4726,13 @@ private:
 			const float Extra = std::min(std::max(0.0f, 1.0f - Busy), (Needed - Food) / (ForagePerDay * Days));
 			Food += Extra * ForagePerDay * Days;
 			*ExtraFound += Extra * ForagePerDay * Days;
+		}
+		if (FromStore && Food < Needed && StoreShare > 0.0f)
+		{
+			// The band's store feeds the hungry as they go short, not after a month of hunger has already killed them.
+			const float Take = std::min(StoreShare, Needed - Food);
+			Food += Take;
+			*FromStore += Take;
 		}
 		const float Eat = std::min({Food, 3.0f * Days, Burn * Days / 0.2f + (1.0f - P.Energy) * 5.0f});
 		const float EnergyLeft = P.Energy + Eat * 0.2f - Burn * Days;
