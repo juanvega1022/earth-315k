@@ -140,6 +140,15 @@ static void TestExperiment()
 	EXPECT(earth::People::Plan(P, static_cast<int>(earth::Action::Hunt)) == 0.0f);
 	P.Lesions = ~0u;
 	EXPECT(earth::People::Plan(P, static_cast<int>(earth::Action::Forage)) == 0.0f);
+	// Fear drives hiding only through a working amygdala; hunger needs no region.
+	std::array<float, earth::kBrainInputs> In{};
+	In[0] = In[3] = 1.0f;
+	G->Region.assign(G->Region.size(), static_cast<uint8_t>(1));
+	P.Lesions = 0;
+	EXPECT(earth::People::Drive(P, In, static_cast<int>(earth::Action::Hide)) > 2.0f);
+	P.Lesions = ~0u;
+	EXPECT(earth::People::Drive(P, In, static_cast<int>(earth::Action::Hide)) == 0.0f);
+	EXPECT(earth::People::Drive(P, In, static_cast<int>(earth::Action::Forage)) > 2.0f);
 }
 
 static void TestNewChoices()
