@@ -1675,15 +1675,25 @@ public:
 	static float OutputBias(const Npc& P, int Act) { return P.Genes->B2[Act] + P.LearnedB2[Act]; }
 	// Hard-wired homeostatic drives (hypothalamus and brainstem circuits no human is born without): hunger calls for food,
 	// thirst for water, tiredness for rest, fear for cover, loneliness for company. Evolution and learning build on top.
-	static float Drive(const std::array<float, kBrainInputs>& In, int Act)
+	// How much of a region still works: its unsilenced neurons, full strength from Full of them.
+	static float RegionReach(const Npc& P, int Region, int Full)
+	{
+		int Working = 0;
+		for (int h = 0; h < P.Genes->Hidden(); ++h) Working += P.Genes->Region[static_cast<size_t>(h)] == Region && !Silenced(P, h);
+		return std::min(1.0f, static_cast<float>(Working) / static_cast<float>(Full));
+	}
+
+	// Inborn urges. Body needs run through the hypothalamus and are kept whole (losing them is death); fear needs a
+	// working amygdala and the pull of company a working social cortex, so lesions there change behaviour.
+	static float Drive(const Npc& P, const std::array<float, kBrainInputs>& In, int Act)
 	{
 		switch (static_cast<Action>(Act))
 		{
 		case Action::Forage: return 3.0f * In[0];
 		case Action::Drink: return 3.0f * In[1] + 16.0f * std::max(0.0f, In[1] - 0.7f) / 0.3f; // Dying of thirst overrides almost anything.
 		case Action::Rest: return 2.0f * In[2];
-		case Action::Hide: return 3.0f * In[3];
-		case Action::Socialize: return 1.5f * In[4];
+		case Action::Hide: return 3.0f * In[3] * RegionReach(P, 1, 2);
+		case Action::Socialize: return 1.5f * In[4] * RegionReach(P, 2, 2);
 		default: return 0.0f;
 		}
 	}
@@ -1868,7 +1878,7 @@ public:
 		float Top = -1e9f, Total = 0.0f;
 		for (int a = 0; a < kBrainActions; ++a)
 		{
-			float Sum = OutputBias(P, a) + ModulatorBias(P, a) + Pull[a] + Drive(In, a);
+			float Sum = OutputBias(P, a) + ModulatorBias(P, a) + Pull[a] + Drive(P, In, a);
 			for (int h = 0; h < G.Hidden(); ++h) Sum += Hid[h] * OutputWeight(P, h, a);
 			Out[a] = Sum / (G.Curiosity * ArousalTemperature(P));
 			Top = std::max(Top, Out[a]);
@@ -3958,9 +3968,7 @@ private:
 public:
 	static float Plan(const Npc& P, int Act)
 	{
-		int Working = 0;
-		for (int h = 0; h < P.Genes->Hidden(); ++h) Working += P.Genes->Region[static_cast<size_t>(h)] == kPrefrontal && !Silenced(P, h);
-		const float Reach = std::min(1.0f, static_cast<float>(Working) / 3.0f);
+		const float Reach = RegionReach(P, kPrefrontal, 3);
 		return Act == static_cast<int>(Action::Forage) ? Reach * 2.0f * P.Shortfall * P.LastInputs[9] : 0.0f; // LastInputs[9]: how good the season is.
 	}
 private:
@@ -3984,7 +3992,7 @@ private:
 		float Top = -1e9f;
 		for (int a = 0; a < kBrainActions; ++a)
 		{
-			float Sum = OutputBias(P, a) + ModulatorBias(P, a) + Recall[a] + Drive(P.LastInputs, a) + Plan(P, a);
+			float Sum = OutputBias(P, a) + ModulatorBias(P, a) + Recall[a] + Drive(P, P.LastInputs, a) + Plan(P, a);
 			for (int h = 0; h < Hidden; ++h)
 			{
 				Sum += P.LastHidden[h] * OutputWeight(P, h, a);
