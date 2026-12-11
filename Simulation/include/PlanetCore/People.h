@@ -267,6 +267,7 @@ struct Npc
 
 	// The last decision, kept so it can be shown.
 	std::array<float, kBrainInputs> LastInputs{};
+	float Shortfall = 1.0f; // How far food on hand and in the band's store falls short of two months' needs (0 to 1); seen by planning. Not saved.
 	std::vector<float> LastHidden = std::vector<float>(kBrainHidden, 0.0f);
 	std::array<float, kBrainActions> LastChoice{}; // Probability of each action.
 	int LastAction = static_cast<int>(Action::Rest);
@@ -3949,7 +3950,20 @@ private:
 		In[15] = C.SeenStrangers;
 		In[16] = C.LeaderStanding;
 		In[17] = 1.0f;
+		P.Shortfall = std::clamp(1.0f - (P.CarriedKg + C.Store / static_cast<float>(std::max<size_t>(1, C.Members.size()))) / (1.4f * 60.0f), 0.0f, 1.0f);
 	}
+
+	// The prefrontal cortex plans: it looks past today's needs to the coming months. With stores short it pushes
+	// for gathering while the season is good, so there is food to dry and put by. The more working prefrontal neurons, the stronger the plan; silence them and it is gone.
+public:
+	static float Plan(const Npc& P, int Act)
+	{
+		int Working = 0;
+		for (int h = 0; h < P.Genes->Hidden(); ++h) Working += P.Genes->Region[static_cast<size_t>(h)] == kPrefrontal && !Silenced(P, h);
+		const float Reach = std::min(1.0f, static_cast<float>(Working) / 3.0f);
+		return Act == static_cast<int>(Action::Forage) ? Reach * 2.0f * P.Shortfall * P.LastInputs[9] : 0.0f; // LastInputs[9]: how good the season is.
+	}
+private:
 
 	static int Decide(Npc& P, Rng& Dice)
 	{
@@ -3970,7 +3984,7 @@ private:
 		float Top = -1e9f;
 		for (int a = 0; a < kBrainActions; ++a)
 		{
-			float Sum = OutputBias(P, a) + ModulatorBias(P, a) + Recall[a] + Drive(P.LastInputs, a);
+			float Sum = OutputBias(P, a) + ModulatorBias(P, a) + Recall[a] + Drive(P.LastInputs, a) + Plan(P, a);
 			for (int h = 0; h < Hidden; ++h)
 			{
 				Sum += P.LastHidden[h] * OutputWeight(P, h, a);

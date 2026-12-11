@@ -131,6 +131,15 @@ static void TestExperiment()
 	for (const earth::Npc& P : W.Folk.All()) Lesioned += P.Lesions != 0;
 	std::printf("  Experiment: %d of %zu people lesioned\n", Lesioned, W.Folk.All().size());
 	EXPECT(Lesioned > 0 && Lesioned < static_cast<int>(W.Folk.All().size()));
+	// Planning lives in the prefrontal cortex: short of stores in a good season it pushes for gathering, and silenced it is gone.
+	earth::Npc P = W.Folk.All().front();
+	auto G = std::make_shared<earth::Genome>(*P.Genes);
+	G->Region.assign(G->Region.size(), static_cast<uint8_t>(earth::kPrefrontal));
+	P.Genes = G, P.Lesions = 0, P.Shortfall = 1.0f, P.LastInputs[9] = 1.0f;
+	EXPECT(earth::People::Plan(P, static_cast<int>(earth::Action::Forage)) > 1.0f);
+	EXPECT(earth::People::Plan(P, static_cast<int>(earth::Action::Hunt)) == 0.0f);
+	P.Lesions = ~0u;
+	EXPECT(earth::People::Plan(P, static_cast<int>(earth::Action::Forage)) == 0.0f);
 }
 
 static void TestNewChoices()
