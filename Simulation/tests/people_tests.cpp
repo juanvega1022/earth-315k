@@ -122,12 +122,14 @@ static void TestExperiment()
 	W.Days(30);
 	EXPECT(!W.Folk.Treat("telepathy=2"));
 	EXPECT(!W.Folk.Treat("lesion=9"));
+	EXPECT(!W.Folk.Treat("lesion=fear") && !W.Folk.Treat("curiosity=lots") && !W.Folk.Treat("lesion="));
 	EXPECT(W.Folk.Treat("curiosity=3"));
 	const std::string Rows = W.Folk.ExperimentRows(0);
 	EXPECT(Rows.find(",control,") != std::string::npos && Rows.find(",treated,") != std::string::npos);
 	EXPECT(earth::People::ExperimentHeader().find("share_food") != std::string::npos);
 	int Lesioned = 0;
 	for (int R = 0; R < 6; ++R) EXPECT(W.Folk.Treat("lesion=" + std::to_string(R)));
+	EXPECT(W.Folk.Treat("lesion=amygdala") && W.Folk.Treat("lesion=sensory"));
 	for (const earth::Npc& P : W.Folk.All()) Lesioned += P.Lesions != 0;
 	std::printf("  Experiment: %d of %zu people lesioned\n", Lesioned, W.Folk.All().size());
 	EXPECT(Lesioned > 0 && Lesioned < static_cast<int>(W.Folk.All().size()));

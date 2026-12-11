@@ -2533,14 +2533,23 @@ public:
 
 	// ---- Brain experiments (run_sim --experiment): never saved ----------------------------------
 	// A treatment given to a random half of the people alive now, the other half the controls, so both
-	// live in the same world. Spec is "lesion=R" (silence region R, 0-5, see RegionName), or
+	// live in the same world. Spec is "lesion=R" (silence region R, 0-5 or the start of its RegionName), or
 	// "curiosity=F", "learning=F" or "imitation=F" (scale that trait by F; children inherit it).
 	// Returns false for a spec it doesn't know.
 	bool Treat(const std::string& Spec)
 	{
 		const size_t Eq = Spec.find('=');
 		const std::string What = Spec.substr(0, Eq);
-		const double Value = Eq == std::string::npos ? 0.0 : std::atof(Spec.c_str() + Eq + 1);
+		const char* Arg = Eq == std::string::npos ? "" : Spec.c_str() + Eq + 1;
+		char* End = nullptr;
+		double Value = std::strtod(Arg, &End);
+		if (End == Arg || *End) // Not a number: a lesion may name its region ("amygdala", "sensory"...), anything else is refused.
+		{
+			Value = -1.0;
+			for (int R = 0; What == "lesion" && *Arg && R < kRegions; ++R)
+				if (std::string(RegionName(R)).rfind(Arg, 0) == 0) Value = R;
+			if (Value < 0.0) return false;
+		}
 		if (What != "lesion" && What != "curiosity" && What != "learning" && What != "imitation") return false;
 		if (What == "lesion" && (Value < 0.0 || Value >= kRegions)) return false;
 		Groups.clear();
