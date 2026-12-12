@@ -254,7 +254,7 @@ int main(int Argc, char** Argv)
 		}
 		if (!Folk.Treat(Experiment))
 		{
-			std::printf("Unknown experiment %s. Try lesion=0..5, curiosity=F, learning=F or imitation=F.\n", Experiment.c_str());
+			std::printf("Unknown experiment %s. Try lesion=0..5 or a region name (amygdala, sensory, prefrontal...), curiosity=F, learning=F or imitation=F.\n", Experiment.c_str());
 			return 1;
 		}
 		SavePath.clear();
