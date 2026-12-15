@@ -781,6 +781,12 @@ static void TestHerdsAndCrops()
 // living one, minds can act for their state, and states survive a save.
 static void TestStates()
 {
+	{ // A chiefdom that conquers a nation keeps its city and universities.
+		earth::Polity Chief, Nation;
+		Nation.City = 7, Nation.Universities = 16, Nation.Libraries = 3;
+		earth::People::TakeOver(Chief, Nation);
+		EXPECT(Chief.City == 7 && Chief.Universities == 16 && Chief.Libraries == 3 && Nation.Universities == 0);
+	}
 	earth::ElevationGrid Grid = MakePlanet();
 	earth::EcosystemSettings EcoSettings;
 	EcoSettings.IceAges = false;
