@@ -650,6 +650,14 @@ public:
 	const std::vector<Npc>& All() const { return Npcs; }
 	const std::vector<Camp>& AllCamps() const { return Camps; }
 	const std::vector<Polity>& AllStates() const { return States; }
+	// Conquerors take over the city and colleges they capture and run them (Goths in Rome, Mongols in China).
+	static void TakeOver(Polity& Win, Polity& Lose)
+	{
+		if (!Win.City && Lose.City) Win.City = Lose.City;
+		Win.Universities = static_cast<uint16_t>(std::min(65535, Win.Universities + Lose.Universities));
+		Win.Libraries = static_cast<uint16_t>(std::min(65535, Win.Libraries + Lose.Libraries));
+		Lose.Universities = Lose.Libraries = 0;
+	}
 	const std::vector<Disease>& AllDiseases() const { return Diseases; }
 	long long DiseaseDeathsSoFar() const { return DiseaseDeaths; }
 	// Bands sick right now.
@@ -8650,6 +8658,7 @@ private:
 			{
 				for (size_t k = 0; k < Lost.size(); ++k) Camps[static_cast<size_t>(Lost[k])].State = Win.Id;
 				Win.Bands += Lose.Bands, Lose.Bands = 0;
+				TakeOver(Win, Lose);
 				Lose.Conquests = -1; // Marks it as conquered, not fallen.
 				Win.Conquests += 1, Win.Enemy = 0, Win.WarYears = 0;
 				std::string T = WinName + " conquers " + LoseName + (Win.Ruler ? " under " + PersonName(Win.RulerName) : std::string());
