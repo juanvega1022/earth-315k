@@ -550,6 +550,11 @@ static void TestThinkingMinds()
 	if (First != "nothing") EXPECT(Folk.Think(Aims, 1).find("works toward") != std::string::npos);
 	const earth::Thinker Water = [](const std::string&) { return std::string("{\"thought\": \"x\", \"way\": 1, \"material\": \"Water\"}"); };
 	EXPECT(Folk.Think(Water, 1).find("REFUSED") == std::string::npos); // Everyone has met water.
+	// Everyday words are not leaks, and a goal named in the thought itself is worked toward.
+	const earth::Thinker Plain = [](const std::string&) { return std::string("{\"thought\": \"x\", \"way\": 1, \"material\": \"stone, \", \"material2\": \"twisted\"}"); };
+	EXPECT(Folk.Think(Plain, 1).find("REFUSED") == std::string::npos);
+	const earth::Thinker Musing = [&](const std::string&) { return "{\"thought\": \"We should learn " + First + " soon.\"}"; };
+	if (First != "nothing") EXPECT(Folk.Think(Musing, 1).find("works toward") != std::string::npos);
 	// Someone with memories replayed in sleep is asked to dream from them, and the dream is logged.
 	const earth::Thinker Dreamer = [&](const std::string& Prompt)
 	{
@@ -561,7 +566,7 @@ static void TestThinkingMinds()
 	std::printf("  Dreams: %s\n", Night.find("DREAMS:") != std::string::npos ? "asked and logged" : "no memories to dream from yet");
 	const earth::Thinker Silent = [](const std::string&) { return std::string(); };
 	Folk.Think(Silent, 1);
-	EXPECT(Folk.Thoughts().Asked == 6 && Folk.Thoughts().Answered == 5);
+	EXPECT(Folk.Thoughts().Asked == 7 + (First != "nothing") && Folk.Thoughts().Answered == 6 + (First != "nothing"));
 	EXPECT(earth::minds::JsonString("{\"a\": \"x\\\"y\", \"b\": 12}", "a") == "x\"y" && earth::minds::JsonString("{\"b\": 12}", "b") == "12");
 }
 

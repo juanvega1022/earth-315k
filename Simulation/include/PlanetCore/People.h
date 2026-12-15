@@ -2653,6 +2653,13 @@ public:
 			while (!S.empty() && std::isspace(static_cast<unsigned char>(S.front()))) S.erase(S.begin());
 			return S;
 		};
+		auto HasWord = [](const std::string& Text, const char* W) // W appears as whole words ("tin" is not in "hunting").
+		{
+			const size_t N = std::strlen(W);
+			for (size_t At = Text.find(W); At != std::string::npos; At = Text.find(W, At + 1))
+				if ((At == 0 || !std::isalpha(static_cast<unsigned char>(Text[At - 1]))) && (At + N == Text.size() || !std::isalpha(static_cast<unsigned char>(Text[At + N])))) return true;
+			return false;
+		};
 		for (size_t t = 0; t < Top; ++t)
 		{
 			Camp& C = Camps[Order[t]];
@@ -2805,6 +2812,15 @@ public:
 					"wind", "sun", "moon", "stars", "sky", "river", "sea", "grass", "leaves"};
 				for (const char* E : Everyday)
 					if (L == E) return -1;
+				// "bone, reinforced with sinew" or "twisted sinew": the first material it names, those the band has met first.
+				int Inside = -1;
+				for (size_t m = 0; m < Ms.size(); ++m)
+					if (HasWord(L, Ms[m].Name) && (Inside < 0 || (((C.Met >> m) & 1u) && !((C.Met >> Inside) & 1u)))) Inside = static_cast<int>(m);
+				if (Inside >= 0) return Inside;
+				// "Stone", "wood", "boiling": everyday words, not a material from beyond what the band knows.
+				static const char* Plain[] = {"stone", "stones", "rock", "rocks", "wood", "stick", "sticks", "plant", "plants", "boiling", "twisted"};
+				for (const char* E : Plain)
+					if (HasWord(L, E)) return -1;
 				return -2; // Named, but no such material.
 			};
 			const int W = std::atoi(minds::JsonString(Answer, "way").c_str()) - 1;
@@ -2858,7 +2874,10 @@ public:
 
 			// Something to work toward: a skill the band is ready for. A mind set on it finds it far
 			// sooner than chance would, the quicker the less it took real people.
-			const std::string Aim = Lower(minds::JsonString(Answer, "work_toward"));
+			std::string Aim = Lower(minds::JsonString(Answer, "work_toward"));
+			if (Aim.empty()) // A thought that names something the band is ready to learn counts as setting their mind on it.
+				for (size_t k = 0; k < Skills.size() && Aim.empty(); ++k)
+					if (CanDiscover(C.Known, static_cast<int>(k)) && HasWord(Lower(Thought), Skills[k].Name)) Aim = Skills[k].Name;
 			const int Goal = SkillMeant(Aim, C.Known);
 			constexpr int kPlanting = 25;
 			if (Aim.empty() || Toward.empty())
@@ -2888,7 +2907,8 @@ public:
 			{
 				Line += " | works toward " + Aim + ", not yet";
 			}
-			if (!Deeds.empty()) Line += DoDeed(P, static_cast<int>(Order[t]), Lower(minds::JsonString(Answer, "deed")), minds::JsonString(Answer, "law"), Thought);
+			if (!Deeds.empty()) Line += DoDeed(P, static_cast<int>(Order[t]), Lower(minds::JsonString(Answer, "deed")),
+				!minds::JsonString(Answer, "law").empty() || Lower(minds::JsonString(Answer, "kind")) != "law" ? minds::JsonString(Answer, "law") : minds::JsonString(Answer, "writing"), Thought); // A law written down is the law given.
 			if (std::string Text = minds::JsonString(Answer, "writing"); Writes && Text.size() >= 10)
 			{
 				if (Text.size() > 600) Text.resize(600);
