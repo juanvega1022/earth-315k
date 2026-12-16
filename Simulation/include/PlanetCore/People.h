@@ -2628,6 +2628,14 @@ public:
 	};
 	const ThoughtCounts& Thoughts() const { return MindCounts; }
 
+	// The law a ruler means: the one given, else what they wrote down, else a thought that says what all must do.
+	static std::string LawMeant(const std::string& Law, const std::string& Written, const std::string& Thought)
+	{
+		if (Law.find(' ') != std::string::npos) return Law;
+		if (Written.find(' ') != std::string::npos) return Written;
+		return Thought.find(" must ") != std::string::npos || Thought.find(" should ") != std::string::npos ? Thought : Law;
+	}
+
 	// The most inventive adult in each of the Budget biggest bands thinks once with a real mind.
 	// The mind sees only what its band knows, in plain words, with no names or dates from our
 	// history; whatever it proposes is checked against the world's own rules: a material it has
@@ -2878,6 +2886,30 @@ public:
 			if (Aim.empty()) // A thought that names something the band is ready to learn counts as setting their mind on it.
 				for (size_t k = 0; k < Skills.size() && Aim.empty(); ++k)
 					if (CanDiscover(C.Known, static_cast<int>(k)) && HasWord(Lower(Thought), Skills[k].Name)) Aim = Skills[k].Name;
+			if (Aim.empty()) // Or what the thought worries about: the next thing on that path the band is ready to learn.
+			{
+				struct Topic { std::vector<const char*> Words, Path; };
+				static const std::vector<Topic> Topics = {
+					{{"crops", "crop", "farm", "farming", "fields", "harvest", "seeds", "grow", "soil"}, {"planting", "farming", "irrigation", "fertilizers", "genetics"}},
+					{{"sick", "sickness", "heal", "healing", "medicine", "illness", "disease", "wounds", "fever"}, {"healing plants", "medicine", "vaccines", "antibiotics", "genetics", "gene editing"}},
+					{{"shelter", "shelters", "homes", "houses", "hall", "walls", "village", "build"}, {"shelters", "villages", "cities", "roads"}},
+					{{"war", "battle", "enemy", "enemies", "weapons", "defend", "attack", "raid"}, {"wooden spears", "spear throwers", "bows and arrows", "bronze", "iron", "gunpowder", "flight", "rockets"}},
+					{{"water", "river", "thirst", "drought", "well", "wells"}, {"rafts", "irrigation", "water mills"}},
+					{{"food", "hunger", "hungry", "winter", "stores", "starve"}, {"snares and traps", "drying and smoking food", "fishing", "pottery", "herding", "farming", "fertilizers"}},
+					{{"teach", "learn", "knowledge", "stories", "wisdom", "elders", "remember", "read"}, {"counting", "writing", "paper", "printing", "universities"}},
+					{{"trade", "goods", "merchants", "supplies", "supply", "market"}, {"money", "roads", "sailing ships", "railways"}},
+					{{"tools", "tool", "craft", "make", "machines", "machine"}, {"sharp stone flakes", "hand axes", "copper working", "bronze", "iron", "the wheel", "steam engines", "factories", "engines", "electricity", "computers", "robots"}},
+					{{"stars", "sky", "heavens"}, {"astronomy", "flight", "rockets", "space flight"}}};
+				const std::string L = Lower(Thought);
+				for (const Topic& T : Topics)
+				{
+					bool Speaks = false;
+					for (const char* Word : T.Words) Speaks = Speaks || HasWord(L, Word);
+					for (size_t k = 0; Speaks && Aim.empty() && k < T.Path.size(); ++k)
+						if (const int S = SkillNamed(T.Path[k]); S >= 0 && CanDiscover(C.Known, S)) Aim = T.Path[k];
+					if (!Aim.empty()) break;
+				}
+			}
 			const int Goal = SkillMeant(Aim, C.Known);
 			constexpr int kPlanting = 25;
 			if (Aim.empty() || Toward.empty())
@@ -2908,7 +2940,7 @@ public:
 				Line += " | works toward " + Aim + ", not yet";
 			}
 			if (!Deeds.empty()) Line += DoDeed(P, static_cast<int>(Order[t]), Lower(minds::JsonString(Answer, "deed")),
-				!minds::JsonString(Answer, "law").empty() || Lower(minds::JsonString(Answer, "kind")) != "law" ? minds::JsonString(Answer, "law") : minds::JsonString(Answer, "writing"), Thought); // A law written down is the law given.
+				LawMeant(minds::JsonString(Answer, "law"), minds::JsonString(Answer, "writing"), Thought), Thought);
 			if (std::string Text = minds::JsonString(Answer, "writing"); Writes && Text.size() >= 10)
 			{
 				if (Text.size() > 600) Text.resize(600);

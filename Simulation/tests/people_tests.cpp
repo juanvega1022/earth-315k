@@ -555,6 +555,8 @@ static void TestThinkingMinds()
 	EXPECT(Folk.Think(Plain, 1).find("REFUSED") == std::string::npos);
 	const earth::Thinker Musing = [&](const std::string&) { return "{\"thought\": \"We should learn " + First + " soon.\"}"; };
 	if (First != "nothing") EXPECT(Folk.Think(Musing, 1).find("works toward") != std::string::npos);
+	EXPECT(earth::People::LawMeant("", "All must share the hunt.", "x") == "All must share the hunt.");
+	EXPECT(earth::People::LawMeant("law", "", "We must guard the wells.") == "We must guard the wells." && earth::People::LawMeant("", "", "I worry.").empty());
 	// Someone with memories replayed in sleep is asked to dream from them, and the dream is logged.
 	const earth::Thinker Dreamer = [&](const std::string& Prompt)
 	{
