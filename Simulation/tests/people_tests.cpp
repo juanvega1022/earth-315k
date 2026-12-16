@@ -151,6 +151,11 @@ static void TestExperiment()
 	P.Lesions = ~0u;
 	EXPECT(earth::People::Drive(P, In, static_cast<int>(earth::Action::Hide)) == 0.0f);
 	EXPECT(earth::People::Drive(P, In, static_cast<int>(earth::Action::Forage)) > 2.0f);
+	// A silenced hypothalamus dulls hunger; with none of its neurons lost hunger is whole.
+	G->Region.assign(G->Region.size(), static_cast<uint8_t>(0));
+	EXPECT(earth::People::Drive(P, In, static_cast<int>(earth::Action::Forage)) < 1.0f);
+	P.Lesions = 0;
+	EXPECT(earth::People::Drive(P, In, static_cast<int>(earth::Action::Forage)) > 2.0f);
 }
 
 static void TestNewChoices()
