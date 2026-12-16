@@ -1691,15 +1691,26 @@ public:
 		return std::min(1.0f, static_cast<float>(Working) / static_cast<float>(Full));
 	}
 
-	// Inborn urges. Body needs run through the hypothalamus and are kept whole (losing them is death); fear needs a
+	// The share of a region's neurons that are silenced (0 when it has none): what an injury or lesion took from it.
+	static float Lost(const Npc& P, int Region)
+	{
+		int All = 0, Gone = 0;
+		for (int h = 0; h < P.Genes->Hidden(); ++h)
+			if (P.Genes->Region[static_cast<size_t>(h)] == Region) ++All, Gone += Silenced(P, h);
+		return All ? static_cast<float>(Gone) / static_cast<float>(All) : 0.0f;
+	}
+
+	// Inborn urges. Body needs run through the hypothalamus and are dulled only where it is damaged; fear needs a
 	// working amygdala and the pull of company a working social cortex, so lesions there change behaviour.
 	static float Drive(const Npc& P, const std::array<float, kBrainInputs>& In, int Act)
 	{
+		// A damaged hypothalamus dulls hunger, thirst and tiredness (as lesions there do in animals); a whole one is untouched.
+		const float Body = 1.0f - 0.75f * Lost(P, 0);
 		switch (static_cast<Action>(Act))
 		{
-		case Action::Forage: return 3.0f * In[0];
-		case Action::Drink: return 3.0f * In[1] + 16.0f * std::max(0.0f, In[1] - 0.7f) / 0.3f; // Dying of thirst overrides almost anything.
-		case Action::Rest: return 2.0f * In[2];
+		case Action::Forage: return 3.0f * In[0] * Body;
+		case Action::Drink: return (3.0f * In[1] + 16.0f * std::max(0.0f, In[1] - 0.7f) / 0.3f) * Body; // Dying of thirst overrides almost anything.
+		case Action::Rest: return 2.0f * In[2] * Body;
 		case Action::Hide: return 3.0f * In[3] * RegionReach(P, 1, 2);
 		case Action::Socialize: return 1.5f * In[4] * RegionReach(P, 2, 2);
 		default: return 0.0f;
@@ -4025,16 +4036,18 @@ private:
 			P.LastHidden[h] = Silenced(P, h) ? 0.0f : std::tanh(Sum);
 		}
 		const std::array<float, kBrainActions> Recall = Recalled(P, P.LastInputs);
+		// A damaged prefrontal cortex weighs past experience less and acts on impulse (Phineas Gage).
+		const float Frontal = Lost(P, kPrefrontal);
 		std::array<float, kBrainActions> Logit{};
 		float Top = -1e9f;
 		for (int a = 0; a < kBrainActions; ++a)
 		{
-			float Sum = OutputBias(P, a) + ModulatorBias(P, a) + Recall[a] + Drive(P, P.LastInputs, a) + Plan(P, a);
+			float Sum = OutputBias(P, a) + ModulatorBias(P, a) + (1.0f - 0.75f * Frontal) * Recall[a] + Drive(P, P.LastInputs, a) + Plan(P, a);
 			for (int h = 0; h < Hidden; ++h)
 			{
 				Sum += P.LastHidden[h] * OutputWeight(P, h, a);
 			}
-			Logit[a] = Sum / (G.Curiosity * ArousalTemperature(P));
+			Logit[a] = Sum / (G.Curiosity * ArousalTemperature(P) * (1.0f + Frontal));
 			Top = std::max(Top, Logit[a]);
 		}
 		float Total = 0.0f;
