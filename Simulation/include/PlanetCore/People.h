@@ -2923,8 +2923,13 @@ public:
 			}
 			const int Goal = SkillMeant(Aim, C.Known);
 			constexpr int kPlanting = 25;
-			if (Aim.empty() || Toward.empty())
+			if (Toward.empty())
 			{
+				Line += " | nothing left for the band to learn";
+			}
+			else if (Aim.empty())
+			{
+				Line += " | sets no goal";
 			}
 			else if (Goal >= 0 && Knows(C.Known, Goal))
 			{
