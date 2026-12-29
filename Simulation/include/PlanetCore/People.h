@@ -7361,22 +7361,24 @@ private:
 		else if (Has(S.Known, Printing)) Kind = Dice.Chance(0.5) ? 5 : 3;
 		else if (Has(S.Known, Writing)) Kind = Dice.Chance(0.5) ? 4 : 2;
 		else if (Has(S.Known, Bronze) || Has(S.Known, Pottery)) Kind = 1;
-		const bool Fresh = !S.Style || (Kind > S.Art && Dice.Chance(0.1)); // New means of making things bring new styles.
+		// New means of making things bring new styles, and now and then a school breaks from the old one (Impressionists, Cubists).
+		const bool Fresh = !S.Style || (Kind > S.Art && Dice.Chance(0.1)) || Dice.Chance(0.01);
 		if (S.City && Fresh && S.Treasury > 500.0f && Dice.Chance(S.Literacy > 0.2f ? 0.05 : 0.02))
 		{
 			S.Style = static_cast<uint16_t>(Seat.Words[(S.Id + ArtStyles) % kWords] * 37u + S.Id + 1u);
-			S.Art = Kind;
+			S.Art = std::max(S.Art, Kind);
+			S.Fame += 1.0f; // Its own makers hold to it for a while.
 			++ArtStyles;
-			const int Bit = 1 << Kind;
+			const int Bit = 1 << S.Art;
 			if (!(ArtsSeen & Bit) || S.Tier >= Empire)
 			{
-				std::string T = "A new style of " + std::string(ArtName(Kind)) + ", " + PersonName(S.Style) + ", begins in " + StateName(S) + (ArtsSeen & Bit ? "" : ": the first of its kind");
+				std::string T = "A new style of " + std::string(ArtName(S.Art)) + ", " + PersonName(S.Style) + ", begins in " + StateName(S) + (ArtsSeen & Bit ? "" : ": the first of its kind");
 				AddEvent(T);
 			}
 			ArtsSeen |= Bit;
 		}
 		for (uint32_t P : S.Partners)
-			if (const Polity* T = StateById(P); T && T->Style && T->Style != S.Style && T->Art >= S.Art && T->Fame >= S.Fame && Dice.Chance(0.02))
+			if (const Polity* T = StateById(P); T && T->Style && T->Style != S.Style && T->Art >= S.Art && T->Fame > S.Fame + 1.0f && Dice.Chance(0.02)) // Only a more famous style wins over a people's own.
 			{
 				S.Style = T->Style, S.Art = T->Art;
 				if (Polity* Maker = StateById(P)) Maker->Fame += 1.0f;
