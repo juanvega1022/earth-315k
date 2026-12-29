@@ -2925,7 +2925,20 @@ public:
 			constexpr int kPlanting = 25;
 			if (Toward.empty())
 			{
-				Line += " | nothing left for the band to learn";
+				// Nothing new to learn: a thinking mind brings what its people know into use in their nation instead.
+				static const int Univ = SkillNamed("universities");
+				Polity* Home = C.State ? StateById(C.State) : nullptr;
+				if (Home && Home->City && !Home->Universities && Has(C.Known, Univ) && Dice.Chance(0.2))
+				{
+					++Home->Universities;
+					Line += " | nothing new to learn, so founds a university in " + StateName(*Home);
+				}
+				else if (Home && Home->Literacy < 0.4f && Dice.Chance(0.2))
+				{
+					Home->Schools = static_cast<uint16_t>(std::min(65535, Home->Schools + std::max(1, Home->Members / 100)));
+					Line += " | nothing new to learn, so opens schools across " + StateName(*Home);
+				}
+				else Line += " | nothing left for the band to learn";
 			}
 			else if (Aim.empty())
 			{
